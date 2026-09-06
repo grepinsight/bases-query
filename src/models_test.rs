@@ -1,7 +1,7 @@
 use crate::models::*;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[cfg(test)]
 mod property_value_tests {
@@ -15,11 +15,13 @@ mod property_value_tests {
 
     #[test]
     fn test_as_string_from_time() {
-        let time = SystemTime::now();
+        // A fixed instant, not `SystemTime::now()`: the assertion is about the
+        // `%Y-%m-%d %H:%M:%S` rendering, so the input must not drift with the
+        // wall clock. (The previous version pinned the literal year 2025 against
+        // `now()` and started failing on 2026-01-01.)
+        let time = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
         let val = PropertyValue::Time(time);
-        let result = val.as_string();
-        assert!(result.is_some());
-        assert!(result.unwrap().contains("2025")); // Non-flaky: checks year format
+        assert_eq!(val.as_string(), Some("2023-11-14 22:13:20".to_string()));
     }
 
     #[test]
