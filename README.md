@@ -22,7 +22,8 @@ A standalone Rust tool that replicates Obsidian Bases functionality for querying
 - **Multiple Output Formats**: table, JSON, list
   - JSON always carries `file.path`, so consumers can open the note a row came from
 - **View Selection**: Select specific views from multi-view base files
-- **View Discovery**: `--list-views` enumerates every base/view pair in the vault as JSON
+- **View Discovery**: `--list-views` enumerates every base/view pair in the vault as
+  JSON, each with its declared column order
 - **Fast**: Built in Rust for performance
 - **Standalone**: No Obsidian required
 
@@ -146,8 +147,11 @@ bases-query --list-views --vault ~/path/to/vault
 
 ```json
 [
-  { "base": "01-Atlas/Projects.base", "view": "Next Actions" },
-  { "base": "01-Atlas/Projects.base", "view": "Stalest First" }
+  {
+    "base": "01-Atlas/Projects.base",
+    "view": "Next Actions",
+    "columns": ["file.name", "next_action", "status", "area"]
+  }
 ]
 ```
 

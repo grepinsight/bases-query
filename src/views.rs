@@ -16,6 +16,9 @@ pub struct ViewRef {
     /// without stripping a prefix themselves.
     pub base: String,
     pub view: String,
+    /// The view's declared column order. JSON objects are unordered, so a row
+    /// alone cannot tell a consumer which columns the base author put first.
+    pub columns: Vec<String>,
 }
 
 pub fn list_views(vault_path: &Path) -> Result<Vec<ViewRef>> {
@@ -57,6 +60,7 @@ pub fn list_views(vault_path: &Path) -> Result<Vec<ViewRef>> {
             refs.push(ViewRef {
                 base: base_name.clone(),
                 view: view.name,
+                columns: view.order,
             });
         }
     }
@@ -191,6 +195,26 @@ views:
         let views = list_views(vault.path()).unwrap();
 
         assert!(views.is_empty());
+    }
+
+    /// A consumer rendering one line per row needs to know which columns the
+    /// base author considered most important, and JSON key order cannot say.
+    #[test]
+    fn carries_the_views_declared_column_order() {
+        let vault = vault_with(&[("Projects.base", TWO_VIEWS)]);
+
+        let views = list_views(vault.path()).unwrap();
+
+        assert_eq!(views[0].columns, vec!["file.name"]);
+    }
+
+    #[test]
+    fn a_view_declaring_no_columns_reports_an_empty_list() {
+        let vault = vault_with(&[("Projects.base", ONE_VIEW)]);
+
+        let views = list_views(vault.path()).unwrap();
+
+        assert!(views[0].columns.is_empty());
     }
 
     #[test]

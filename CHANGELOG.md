@@ -9,10 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `--list-views` enumerates every base/view pair in the vault as JSON. Written
-  for editor integrations, which otherwise have to hand-parse 98 YAML files to
-  learn that `Projects.base` declares seven views. Unparseable bases are skipped
-  rather than failing the listing.
+- `--list-views` enumerates every base/view pair in the vault as JSON, each with
+  the view's declared column order. Written for editor integrations, which
+  otherwise have to hand-parse 98 YAML files to learn that `Projects.base`
+  declares seven views. Unparseable bases are skipped rather than failing the
+  listing.
 
 ### Changed
 
