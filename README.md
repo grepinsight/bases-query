@@ -20,7 +20,9 @@ A standalone Rust tool that replicates Obsidian Bases functionality for querying
   - Preview notes with `Space`
   - Edit notes with `e`
 - **Multiple Output Formats**: table, JSON, list
+  - JSON always carries `file.path`, so consumers can open the note a row came from
 - **View Selection**: Select specific views from multi-view base files
+- **View Discovery**: `--list-views` enumerates every base/view pair in the vault as JSON
 - **Fast**: Built in Rust for performance
 - **Standalone**: No Obsidian required
 
@@ -30,20 +32,18 @@ A standalone Rust tool that replicates Obsidian Bases functionality for querying
 
 ```bash
 cd bases-query
-cargo build --release
+cargo install --path .
 ```
 
-The binary will be at `target/release/bases-query`.
+This puts `bases-query` in `~/.cargo/bin`, which is already on `PATH` for a
+standard rustup install. To build without installing, `cargo build --release`
+leaves the binary at `target/release/bases-query`.
 
 ### Setup (Recommended)
 
-Add to your shell configuration (`~/.zshrc` or `~/.bashrc`):
+Set a default vault so `--vault` can be omitted, in `~/.zshrc` or `~/.bashrc`:
 
 ```bash
-# Add binary to PATH
-export PATH="./target/release:$PATH"
-
-# Set default vault location (optional but recommended)
 export VAULT="/path/to/your/vault"
 ```
 
@@ -67,9 +67,10 @@ This will:
 
 ```
 bases-query [OPTIONS] <BASE_FILE>
+bases-query --list-views [OPTIONS]
 
 Arguments:
-  <BASE_FILE>  Path to the .base file
+  <BASE_FILE>  Path to the .base file (omit when using --list-views)
 
 Options:
   -i, --interactive      Interactive mode with vim keybindings
@@ -77,6 +78,7 @@ Options:
   -f, --format <FORMAT>  Output format: table, json, list [default: table]
   -o, --output <FILE>    Output file (default: stdout)
       --vault <PATH>     Vault root path [default: $VAULT or current directory]
+      --list-views       List every base/view pair in the vault as JSON, then exit
   -h, --help             Print help
   -V, --version          Print version
 ```
@@ -134,6 +136,19 @@ bases-query --vault ~/Documents/MyVault projects.base
 **Output as JSON:**
 ```bash
 bases-query -f json projects.base
+```
+
+List every view in the vault (what a picker or script enumerates):
+
+```bash
+bases-query --list-views --vault ~/path/to/vault
+```
+
+```json
+[
+  { "base": "01-Atlas/Projects.base", "view": "Next Actions" },
+  { "base": "01-Atlas/Projects.base", "view": "Stalest First" }
+]
 ```
 
 **Select specific view:**

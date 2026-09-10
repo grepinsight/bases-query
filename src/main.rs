@@ -5,6 +5,7 @@ mod output;
 mod parser;
 mod scanner;
 mod tui;
+mod views;
 
 use anyhow::{Context, Result};
 use clap::Parser as ClapParser;
@@ -14,8 +15,8 @@ use std::path::PathBuf;
 #[derive(ClapParser, Debug)]
 #[command(author, version, about, long_about = None)]
 struct Args {
-    /// Path to the .base file
-    base_file: PathBuf,
+    /// Path to the .base file (omit when using --list-views)
+    base_file: Option<PathBuf>,
 
     /// View name to display (default: first view)
     #[arg(short, long)]
@@ -36,10 +37,39 @@ struct Args {
     /// Interactive mode with vim keybindings
     #[arg(short, long)]
     interactive: bool,
+
+    /// List every base/view pair in the vault as JSON, then exit
+    #[arg(long)]
+    list_views: bool,
+}
+
+/// What the invocation asked for. Resolved before any I/O so a contradictory
+/// command line fails immediately rather than after a vault walk.
+#[derive(Debug, PartialEq)]
+enum Mode {
+    ListViews,
+    Query(PathBuf),
+}
+
+fn resolve_mode(list_views: bool, base_file: Option<PathBuf>) -> Result<Mode> {
+    match (list_views, base_file) {
+        (true, Some(_)) => anyhow::bail!(
+            "--list-views enumerates the whole vault and takes no base file.\n\
+             Drop the argument to list every view, or drop --list-views to query that base."
+        ),
+        (true, None) => Ok(Mode::ListViews),
+        (false, Some(path)) => Ok(Mode::Query(path)),
+        (false, None) => anyhow::bail!(
+            "No base file given.\n\
+             Pass a .base file to query one, or --list-views to list every view in the vault."
+        ),
+    }
 }
 
 fn main() -> Result<()> {
     let args = Args::parse();
+
+    let mode = resolve_mode(args.list_views, args.base_file)?;
 
     // Determine vault path: --vault flag, then $VAULT env var, then $OBSIDIAN_VAULT_PATH, then current dir
     let vault_path = args.vault.or_else(|| {
@@ -48,8 +78,18 @@ fn main() -> Result<()> {
             .map(PathBuf::from)
     }).unwrap_or_else(|| std::env::current_dir().expect("Failed to get current directory"));
 
+    let base_file = match mode {
+        Mode::ListViews => {
+            let views = views::list_views(&vault_path)
+                .context("Failed to enumerate views")?;
+            println!("{}", serde_json::to_string_pretty(&views)?);
+            return Ok(());
+        }
+        Mode::Query(path) => path,
+    };
+
     // Parse the base file
-    let base = parser::parse_base_file(&args.base_file)
+    let base = parser::parse_base_file(&base_file)
         .context("Failed to parse base file")?;
 
     // Scan the vault for notes
@@ -121,4 +161,37 @@ fn main() -> Result<()> {
     }
 
     Ok(())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn list_views_without_a_base_file_lists_views() {
+        assert_eq!(resolve_mode(true, None).unwrap(), Mode::ListViews);
+    }
+
+    #[test]
+    fn a_base_file_alone_queries_it() {
+        let path = PathBuf::from("Projects.base");
+        assert_eq!(resolve_mode(false, Some(path.clone())).unwrap(), Mode::Query(path));
+    }
+
+    /// Silently ignoring one of two contradictory arguments is how a caller ends
+    /// up believing it queried a base when it listed the vault.
+    #[test]
+    fn list_views_with_a_base_file_is_rejected() {
+        let err = resolve_mode(true, Some(PathBuf::from("Projects.base"))).unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("--list-views"), "message should name the flag: {msg}");
+        assert!(msg.contains("takes no base file"), "message should say why: {msg}");
+    }
+
+    #[test]
+    fn neither_argument_explains_both_options() {
+        let err = resolve_mode(false, None).unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains(".base file"), "message should name the argument: {msg}");
+        assert!(msg.contains("--list-views"), "message should offer the alternative: {msg}");
+    }
 }

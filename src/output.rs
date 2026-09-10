@@ -129,11 +129,18 @@ fn format_table(notes: &[Note], view: &View) -> Result<String> {
 }
 
 fn format_json(notes: &[Note], view: &View) -> Result<String> {
-    let columns = if view.order.is_empty() {
+    let mut columns = if view.order.is_empty() {
         vec!["file.name".to_string(), "tags".to_string()]
     } else {
         view.order.clone()
     };
+
+    // `file.path` is the only column a consumer can navigate by, and a view is
+    // free never to declare it. Guarantee it rather than making every caller
+    // pair this output against `-f list` and hope the row order matches.
+    if !columns.iter().any(|c| c == "file.path") {
+        columns.insert(0, "file.path".to_string());
+    }
 
     let json_notes: Vec<serde_json::Value> = notes
         .iter()
@@ -166,4 +173,91 @@ fn format_list(notes: &[Note]) -> Result<String> {
         output.push_str(&format!("{}\n", note.path.display()));
     }
     Ok(output)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::{Note, View};
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+
+    fn note_at(path: &str, name: &str) -> Note {
+        Note {
+            path: PathBuf::from(path),
+            name: name.to_string(),
+            folder: "01-Projects".to_string(),
+            ext: "md".to_string(),
+            content: String::new(),
+            metadata: HashMap::new(),
+            tags: vec![],
+            ctime: None,
+            mtime: None,
+        }
+    }
+
+    fn view_with(order: Vec<&str>) -> View {
+        View {
+            view_type: "table".to_string(),
+            name: "Test".to_string(),
+            order: order.into_iter().map(String::from).collect(),
+            sort: vec![],
+            filters: None,
+        }
+    }
+
+    fn parse(json: &str) -> Vec<serde_json::Value> {
+        serde_json::from_str(json).unwrap()
+    }
+
+    /// The plugin navigates by `file.path`, so it must be present even when the
+    /// base's view never asked for it. Only 10 of the vault's first 50 bases do.
+    #[test]
+    fn json_always_includes_file_path() {
+        let notes = vec![note_at("/vault/01-Projects/a.md", "a")];
+        let view = view_with(vec!["file.name", "status"]);
+
+        let rows = parse(&format_json(&notes, &view).unwrap());
+
+        assert_eq!(rows[0]["file.path"], "/vault/01-Projects/a.md");
+        assert_eq!(rows[0]["file.name"], "a");
+    }
+
+    #[test]
+    fn json_does_not_duplicate_a_declared_file_path() {
+        let notes = vec![note_at("/vault/01-Projects/a.md", "a")];
+        let view = view_with(vec!["file.path", "file.name"]);
+
+        let json = format_json(&notes, &view).unwrap();
+        let rows = parse(&json);
+
+        assert_eq!(rows[0]["file.path"], "/vault/01-Projects/a.md");
+        assert_eq!(rows[0].as_object().unwrap().len(), 2);
+    }
+
+    /// An empty `order` falls back to a default column set; the path guarantee
+    /// has to survive that branch too.
+    #[test]
+    fn json_includes_file_path_when_view_declares_no_columns() {
+        let notes = vec![note_at("/vault/01-Projects/a.md", "a")];
+        let view = view_with(vec![]);
+
+        let rows = parse(&format_json(&notes, &view).unwrap());
+
+        assert_eq!(rows[0]["file.path"], "/vault/01-Projects/a.md");
+    }
+
+    #[test]
+    fn json_includes_file_path_for_every_row() {
+        let notes = vec![
+            note_at("/vault/a.md", "a"),
+            note_at("/vault/Focus Sessions.md", "Focus Sessions"),
+        ];
+        let view = view_with(vec!["file.name"]);
+
+        let rows = parse(&format_json(&notes, &view).unwrap());
+
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[1]["file.path"], "/vault/Focus Sessions.md");
+    }
 }
