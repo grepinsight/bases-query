@@ -213,12 +213,35 @@ views:
 
 **Time Comparisons:**
 ```yaml
-- file.ctime > now() - "2h"   # Created in last 2 hours
-- file.mtime > now() - "7d"   # Modified in last 7 days
-- file.ctime < now() - "30d"  # Older than 30 days
+- file.ctime > now() - "2h"    # Created in last 2 hours
+- file.mtime > now() - "7d"    # Modified in last 7 days
+- file.ctime < now() - "30d"   # Older than 30 days
+- file.ctime >= today()        # Since midnight
+- file.ctime >= today() - "1d" # Since midnight yesterday
 ```
 
 Supported time units: `h` (hours), `d` (days), `w` (weeks), `m` (months), `y` (years)
+
+**Booleans, numbers and null** (unquoted, as Obsidian writes them):
+```yaml
+- owned == true
+- reflection_complete != false
+- be_recurrence >= 3
+- p_survives >= 0.6
+- deadline != null             # the property is set
+- reviewed_on == null          # the property is absent or empty
+```
+
+Quoting changes the meaning: `year == 2025` compares numerically, `year == "2025"`
+compares strings.
+
+**Tag and list helpers:**
+```yaml
+- file.hasTag("project")                 # same as tags.contains("project")
+- tags.containsAny("korean", "english")  # true if any argument matches
+- list(tags).contains("habit")           # the list() cast is a no-op here
+- file.tags contains "data-artifact"     # infix form
+```
 
 **Existence:**
 ```yaml
@@ -266,6 +289,22 @@ The tool is organized into focused modules:
 - `scanner.rs` - Scan vault and parse markdown frontmatter
 - `output.rs` - Format output (table, JSON, list)
 - `main.rs` - CLI interface
+
+### Not yet supported
+
+Filters that need arithmetic on dates. 14 of the 362 views in a representative
+vault use one of these shapes, and they fail to parse rather than returning
+nothing:
+
+```yaml
+- (today() - date(last_reviewed)).days > 30   # date difference
+- created_at >= startOfMonth(today())         # date-window functions
+- tracking_month.contains(string(today().year))  # a call as an argument
+```
+
+These want a small expression evaluator rather than another pattern; the parser
+matches one regex per filter shape, and these are the point where that stops
+scaling.
 
 ## Limitations
 

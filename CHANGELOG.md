@@ -5,6 +5,32 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-09-13
+
+### Added
+
+- Unquoted literals in filters, which is how Obsidian writes them:
+  `owned == true`, `be_recurrence >= 3`, `p_survives >= 0.6`,
+  `deadline != null`. Previously these did not fail to match, they failed to
+  *parse*, which aborts the whole query with an error.
+- Numeric comparison (`>`, `<`, `>=`, `<=`) against frontmatter properties.
+  Only time comparisons were supported before.
+- `today()` with an offset: `file.ctime >= today() - "1d"`.
+- `file.hasTag("x")`, `tags.containsAny("a", "b")`, the no-op `list(x)` cast,
+  and the infix form `file.tags contains "x"`.
+
+### Fixed
+
+- A quoted value containing the other kind of quote parsed as truncated or not
+  at all, so `file.name == "Don't Sit Too Much"` failed. The closing quote now
+  has to match the opening one.
+- An explicit YAML null (`deadline:` with no value) became the string `"Null"`,
+  so it satisfied an existence check and compared unequal to everything. It is
+  now absent, which is what it means.
+
+Across a 98-base vault this takes parseable views from 318 of 362 to 348.
+The remaining 14 need arithmetic on dates; see README, Not yet supported.
+
 ## [0.3.0] - 2026-09-12
 
 ### Changed

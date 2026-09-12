@@ -1,18 +1,26 @@
-use crate::models::{Filter, Note};
+use crate::models::{Filter, Note, PropertyValue};
+
+/// Compare a property against a filter's literal.
+///
+/// Returns None when the property is absent, so callers can choose what that
+/// means: `==` treats it as no match, `!=` as a match.
+///
+/// Booleans need their own arm because `as_string` returns None for them, so
+/// `owned == true` compared against nothing and matched nothing.
+fn property_equals(note: &Note, path: &str, value: &str) -> Option<bool> {
+    match note.get_property(path)? {
+        PropertyValue::Bool(b) => Some(value.eq_ignore_ascii_case(if b { "true" } else { "false" })),
+        prop => prop.as_string().map(|s| s == value),
+    }
+}
 
 pub fn evaluate_filter(note: &Note, filter: &Filter) -> bool {
     match filter {
-        Filter::Equals { path, value } => note
-            .get_property(path)
-            .and_then(|prop| prop.as_string())
-            .map(|s| &s == value)
-            .unwrap_or(false),
+        Filter::Equals { path, value } => property_equals(note, path, value).unwrap_or(false),
 
-        Filter::NotEquals { path, value } => note
-            .get_property(path)
-            .and_then(|prop| prop.as_string())
-            .map(|s| &s != value)
-            .unwrap_or(true),
+        // A property that is absent is unequal to any value, which is why the
+        // default here is true rather than false.
+        Filter::NotEquals { path, value } => !property_equals(note, path, value).unwrap_or(false),
 
         Filter::Contains { path, value } => note
             .get_property(path)
@@ -25,6 +33,15 @@ pub fn evaluate_filter(note: &Note, filter: &Filter) -> bool {
             .unwrap_or(false),
 
         Filter::Exists { path } => note.get_property(path).is_some(),
+
+        // A property that is absent or non-numeric fails the comparison rather
+        // than erroring: a filter is a question about notes that have the
+        // property, not an assertion that every note does.
+        Filter::NumberCompare { path, op, value } => note
+            .get_property(path)
+            .and_then(|prop| prop.as_number())
+            .map(|n| op.test(n, *value))
+            .unwrap_or(false),
 
         Filter::GreaterThan { path, time } => note
             .get_property(path)
@@ -61,6 +78,85 @@ pub fn evaluate_filter(note: &Note, filter: &Filter) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn note_with(key: &str, value: serde_yaml::Value) -> Note {
+        let mut metadata: HashMap<String, serde_yaml::Value> = HashMap::new();
+        metadata.insert(key.to_string(), value);
+        Note {
+            path: PathBuf::from("/v/n.md"),
+            name: "n".to_string(),
+            folder: String::new(),
+            ext: "md".to_string(),
+            content: String::new(),
+            metadata,
+            tags: vec![],
+            ctime: None,
+            mtime: None,
+        }
+    }
+
+    /// `PropertyValue::as_string` returns None for a boolean, so a parsed
+    /// `owned == true` still matched nothing until equality learned about bools.
+    #[test]
+    fn a_boolean_property_compares_equal_to_true() {
+        let note = note_with("owned", serde_yaml::Value::Bool(true));
+        let filter = Filter::Equals {
+            path: "owned".to_string(),
+            value: "true".to_string(),
+        };
+        assert!(evaluate_filter(&note, &filter));
+    }
+
+    #[test]
+    fn a_false_property_does_not_compare_equal_to_true() {
+        let note = note_with("owned", serde_yaml::Value::Bool(false));
+        let filter = Filter::Equals {
+            path: "owned".to_string(),
+            value: "true".to_string(),
+        };
+        assert!(!evaluate_filter(&note, &filter));
+    }
+
+    #[test]
+    fn a_false_property_compares_equal_to_false() {
+        let note = note_with("owned", serde_yaml::Value::Bool(false));
+        let filter = Filter::Equals {
+            path: "owned".to_string(),
+            value: "false".to_string(),
+        };
+        assert!(evaluate_filter(&note, &filter));
+    }
+
+    #[test]
+    fn a_boolean_property_compares_unequal_correctly() {
+        let note = note_with("owned", serde_yaml::Value::Bool(true));
+        let filter = Filter::NotEquals {
+            path: "owned".to_string(),
+            value: "false".to_string(),
+        };
+        assert!(evaluate_filter(&note, &filter));
+    }
+
+    /// An explicitly empty field is not a set field. Without this, a YAML null
+    /// fell through to the debug-format catch-all and became the string "Null",
+    /// so `deadline != null` matched every note that declared an empty deadline.
+    #[test]
+    fn an_explicit_yaml_null_does_not_exist() {
+        let note = note_with("deadline", serde_yaml::Value::Null);
+        let filter = Filter::Exists {
+            path: "deadline".to_string(),
+        };
+        assert!(!evaluate_filter(&note, &filter));
+    }
+
+    #[test]
+    fn a_set_property_does_exist() {
+        let note = note_with("deadline", serde_yaml::Value::String("2026-01-01".into()));
+        let filter = Filter::Exists {
+            path: "deadline".to_string(),
+        };
+        assert!(evaluate_filter(&note, &filter));
+    }
     use std::collections::HashMap;
     use std::path::PathBuf;
     use std::time::{Duration, SystemTime};

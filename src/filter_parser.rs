@@ -1,4 +1,4 @@
-use crate::models::{Filter, FilterExpression, FilterGroup};
+use crate::models::{CompareOp, Filter, FilterExpression, FilterGroup};
 use anyhow::{anyhow, Result};
 use chrono::{Local, TimeZone};
 use regex::Regex;
@@ -55,6 +55,32 @@ pub fn parse_filter_expression(expr: &FilterExpression) -> Result<Filter> {
     }
 }
 
+/// The value from a quoted-string capture.
+///
+/// Every quoted pattern offers two alternatives, `"..."` and `'...'`, so the
+/// closing quote has to match the opening one. A single `["']` class matches
+/// them crosswise and truncates any value containing the other quote, which is
+/// how `file.name == "Don't Sit Too Much"` failed to parse at all.
+fn quoted_value(caps: &regex::Captures) -> String {
+    let n = caps.len();
+    caps.get(n - 2)
+        .or_else(|| caps.get(n - 1))
+        .map(|m| m.as_str().to_string())
+        .unwrap_or_default()
+}
+
+/// Obsidian's duration suffixes. Months and years are nominal.
+fn duration_for(amount: u64, unit: &str) -> Result<Duration> {
+    Ok(match unit {
+        "h" => Duration::from_secs(amount * 3600),
+        "d" => Duration::from_secs(amount * 86400),
+        "w" => Duration::from_secs(amount * 7 * 86400),
+        "m" => Duration::from_secs(amount * 30 * 86400),
+        "y" => Duration::from_secs(amount * 365 * 86400),
+        _ => return Err(anyhow!("Unknown time unit: {}", unit)),
+    })
+}
+
 pub fn parse_filter_string(s: &str) -> Result<Filter> {
     let s = s.trim();
 
@@ -65,14 +91,28 @@ pub fn parse_filter_string(s: &str) -> Result<Filter> {
         s.strip_prefix("note.").unwrap_or(s)
     };
 
+    // `list(x)` casts a property to a list. Tags already are one, so for
+    // filtering the cast is a no-op and the inner property is what matters.
+    let list_cast_re = Regex::new(r#"^list\(([\w.]+)\)(.*)$"#)?;
+    let unwrapped;
+    let s = if let Some(caps) = list_cast_re.captures(s) {
+        unwrapped = format!("{}{}", caps.get(1).unwrap().as_str(), caps.get(2).unwrap().as_str());
+        unwrapped.as_str()
+    } else {
+        s
+    };
+
     // Handle negation with ! prefix
     if s.starts_with('!') {
         let inner = parse_filter_string(&s[1..])?;
         return Ok(Filter::Not(Box::new(inner)));
     }
 
-    // Pattern for today() comparisons: property >= today()
-    let today_cmp_re = Regex::new(r#"^([\w.]+)\s*([><]=?)\s*today\(\)\s*$"#)?;
+    // Pattern for today() comparisons, with an optional offset:
+    //   property >= today()
+    //   property >= today() - "1d"
+    let today_cmp_re =
+        Regex::new(r#"^([\w.]+)\s*([><]=?)\s*today\(\)(?:\s*-\s*"(\d+)([hdwmy])")?\s*$"#)?;
     if let Some(caps) = today_cmp_re.captures(s) {
         let path = caps.get(1).unwrap().as_str().to_string();
         let op = caps.get(2).unwrap().as_str();
@@ -82,7 +122,14 @@ pub fn parse_filter_string(s: &str) -> Result<Filter> {
         let start_of_today = Local
             .from_local_datetime(&today.and_hms_opt(0, 0, 0).unwrap())
             .unwrap();
-        let time: SystemTime = start_of_today.into();
+        let mut time: SystemTime = start_of_today.into();
+
+        // `today() - "1d"` means midnight yesterday, so the offset shifts the
+        // boundary rather than the current instant.
+        if let (Some(amount), Some(unit)) = (caps.get(3), caps.get(4)) {
+            let amount: u64 = amount.as_str().parse()?;
+            time -= duration_for(amount, unit.as_str())?;
+        }
 
         return match op {
             ">" => Ok(Filter::GreaterThan { path, time }),
@@ -93,6 +140,29 @@ pub fn parse_filter_string(s: &str) -> Result<Filter> {
         };
     }
 
+    // Pattern for numeric comparisons: property >= 3, property < 0.6
+    //
+    // Placed after the time patterns so `today()` and `now()` still win, and
+    // before the quoted patterns so a quoted number stays a string.
+    let num_cmp_re = Regex::new(r#"^(\w+(?:\.\w+)*?)\s*([><]=?)\s*(-?\d+(?:\.\d+)?)\s*$"#)?;
+    if let Some(caps) = num_cmp_re.captures(s) {
+        let path = caps.get(1).unwrap().as_str().to_string();
+        let op = CompareOp::parse(caps.get(2).unwrap().as_str())
+            .ok_or_else(|| anyhow!("Unknown comparison operator"))?;
+        let value: f64 = caps.get(3).unwrap().as_str().parse()?;
+        return Ok(Filter::NumberCompare { path, op, value });
+    }
+
+    // Pattern for infix contains: file.tags contains "data-artifact"
+    let infix_contains_re =
+        Regex::new(r#"^(\w+(?:\.\w+)*)\s+contains\s+(?:"([^"]*)"|'([^']*)')\s*$"#)?;
+    if let Some(caps) = infix_contains_re.captures(s) {
+        return Ok(Filter::Contains {
+            path: caps.get(1).unwrap().as_str().to_string(),
+            value: quoted_value(&caps),
+        });
+    }
+
     // Pattern for time comparisons: property > now() - "2h"
     let time_cmp_re = Regex::new(r#"^([\w.]+)\s*([><]=?)\s*now\(\)\s*-\s*"(\d+)([hdwmy])"\s*$"#)?;
     if let Some(caps) = time_cmp_re.captures(s) {
@@ -101,16 +171,7 @@ pub fn parse_filter_string(s: &str) -> Result<Filter> {
         let amount: u64 = caps.get(3).unwrap().as_str().parse()?;
         let unit = caps.get(4).unwrap().as_str();
 
-        let duration = match unit {
-            "h" => Duration::from_secs(amount * 3600),
-            "d" => Duration::from_secs(amount * 86400),
-            "w" => Duration::from_secs(amount * 7 * 86400),
-            "m" => Duration::from_secs(amount * 30 * 86400), // Approximate
-            "y" => Duration::from_secs(amount * 365 * 86400), // Approximate
-            _ => return Err(anyhow!("Unknown time unit: {}", unit)),
-        };
-
-        let time = SystemTime::now() - duration;
+        let time = SystemTime::now() - duration_for(amount, unit)?;
 
         return match op {
             ">" => Ok(Filter::GreaterThan { path, time }),
@@ -122,11 +183,11 @@ pub fn parse_filter_string(s: &str) -> Result<Filter> {
     }
 
     // Pattern 1a: ["property"].method("value") - bracket notation with method
-    let bracket_method_re = Regex::new(r#"^\["([^"]+)"\]\.(\w+)\(["']([^"']*)["']\)$"#)?;
+    let bracket_method_re = Regex::new(r#"^\["([^"]+)"\]\.(\w+)\((?:"([^"]*)"|'([^']*)')\)$"#)?;
     if let Some(caps) = bracket_method_re.captures(s) {
         let path = caps.get(1).unwrap().as_str().to_string();
         let method = caps.get(2).unwrap().as_str();
-        let value = caps.get(3).unwrap().as_str().to_string();
+        let value = quoted_value(&caps);
 
         return match method {
             "contains" => Ok(Filter::Contains { path, value }),
@@ -135,17 +196,41 @@ pub fn parse_filter_string(s: &str) -> Result<Filter> {
         };
     }
 
+    // Pattern 1c: property.containsAny("a", "b") - any argument matching is a match
+    let contains_any_re = Regex::new(r#"^(\w+(?:\.\w+)*?)\.containsAny\((.*)\)$"#)?;
+    if let Some(caps) = contains_any_re.captures(s) {
+        let path = caps.get(1).unwrap().as_str().to_string();
+        let arg_re = Regex::new(r#""([^"]*)"|'([^']*)'"#)?;
+        let filters: Vec<Filter> = arg_re
+            .captures_iter(caps.get(2).unwrap().as_str())
+            .map(|arg| Filter::Contains {
+                path: path.clone(),
+                value: quoted_value(&arg),
+            })
+            .collect();
+        if filters.is_empty() {
+            return Err(anyhow!("containsAny needs at least one argument: {}", s));
+        }
+        return Ok(Filter::Or(filters));
+    }
+
     // Pattern 1b: property.method("value") or property.method('value')
     // Examples: tags.contains("project"), file.name.startsWith('Daily')
-    let method_re = Regex::new(r#"^(\w+(?:\.\w+)*?)\.(\w+)\(["']([^"']*)["']\)$"#)?;
+    let method_re = Regex::new(r#"^(\w+(?:\.\w+)*?)\.(\w+)\((?:"([^"]*)"|'([^']*)')\)$"#)?;
     if let Some(caps) = method_re.captures(s) {
         let path = caps.get(1).unwrap().as_str().to_string();
         let method = caps.get(2).unwrap().as_str();
-        let value = caps.get(3).unwrap().as_str().to_string();
+        let value = quoted_value(&caps);
 
         return match method {
             "contains" => Ok(Filter::Contains { path, value }),
             "startsWith" => Ok(Filter::StartsWith { path, value }),
+            // `x.hasTag("t")` is Obsidian's spelling of a tag containment
+            // check, and tags is where tags live whatever the receiver was.
+            "hasTag" => Ok(Filter::Contains {
+                path: "tags".to_string(),
+                value,
+            }),
             _ => Err(anyhow!("Unknown method: {}", method)),
         };
     }
@@ -160,11 +245,11 @@ pub fn parse_filter_string(s: &str) -> Result<Filter> {
     }
 
     // Pattern 2a: ["property"] == "value" - bracket notation with comparison
-    let bracket_eq_re = Regex::new(r#"^\["([^"]+)"\]\s*(==|!=)\s*["']([^"']*)["']\s*$"#)?;
+    let bracket_eq_re = Regex::new(r#"^\["([^"]+)"\]\s*(==|!=)\s*(?:"([^"]*)"|'([^']*)')\s*$"#)?;
     if let Some(caps) = bracket_eq_re.captures(s) {
         let path = caps.get(1).unwrap().as_str().to_string();
         let op = caps.get(2).unwrap().as_str();
-        let value = caps.get(3).unwrap().as_str().to_string();
+        let value = quoted_value(&caps);
 
         return match op {
             "==" => Ok(Filter::Equals { path, value }),
@@ -174,12 +259,43 @@ pub fn parse_filter_string(s: &str) -> Result<Filter> {
     }
 
     // Pattern 2b: property == "value" or property != 'value'
-    let eq_re = Regex::new(r#"^(\w+(?:\.\w+)*?)\s*(==|!=)\s*["']([^"']*)["']\s*$"#)?;
+    let eq_re = Regex::new(r#"^(\w+(?:\.\w+)*?)\s*(==|!=)\s*(?:"([^"]*)"|'([^']*)')\s*$"#)?;
     if let Some(caps) = eq_re.captures(s) {
         let path = caps.get(1).unwrap().as_str().to_string();
         let op = caps.get(2).unwrap().as_str();
-        let value = caps.get(3).unwrap().as_str().to_string();
+        let value = quoted_value(&caps);
 
+        return match op {
+            "==" => Ok(Filter::Equals { path, value }),
+            "!=" => Ok(Filter::NotEquals { path, value }),
+            _ => unreachable!(),
+        };
+    }
+
+    // Pattern 2c: property == true | false | null | 2025
+    //
+    // Obsidian writes booleans, numbers and null unquoted, and every pattern
+    // above requires quotes. Without this, `owned == true` does not merely fail
+    // to match, it fails to parse, which aborts the entire query.
+    let literal_eq_re =
+        Regex::new(r#"^(\w+(?:\.\w+)*?)\s*(==|!=)\s*(true|false|null|-?\d+(?:\.\d+)?)\s*$"#)?;
+    if let Some(caps) = literal_eq_re.captures(s) {
+        let path = caps.get(1).unwrap().as_str().to_string();
+        let op = caps.get(2).unwrap().as_str();
+        let literal = caps.get(3).unwrap().as_str();
+
+        // `x != null` asks whether the property is set, which is exactly what
+        // an existence check means, so it reuses one rather than inventing a
+        // second way to express the same question.
+        if literal == "null" {
+            return match op {
+                "==" => Ok(Filter::Not(Box::new(Filter::Exists { path }))),
+                "!=" => Ok(Filter::Exists { path }),
+                _ => unreachable!(),
+            };
+        }
+
+        let value = literal.to_string();
         return match op {
             "==" => Ok(Filter::Equals { path, value }),
             "!=" => Ok(Filter::NotEquals { path, value }),
@@ -200,6 +316,250 @@ pub fn parse_filter_string(s: &str) -> Result<Filter> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `["']([^"']*)["']` stops at the first quote of either kind, so a value
+    /// containing an apostrophe was truncated and the filter failed to parse.
+    /// Any note title with a possessive hits this.
+    #[test]
+    fn parses_a_double_quoted_value_containing_an_apostrophe() {
+        match parse_filter_string("file.name == \"Don't Sit Too Much\"").unwrap() {
+            Filter::Equals { path, value } => {
+                assert_eq!(path, "file.name");
+                assert_eq!(value, "Don't Sit Too Much");
+            }
+            other => panic!("expected Equals, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_a_single_quoted_value_containing_a_double_quote() {
+        match parse_filter_string("file.name == 'He said \"no\"'").unwrap() {
+            Filter::Equals { value, .. } => assert_eq!(value, "He said \"no\""),
+            other => panic!("expected Equals, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_a_method_argument_containing_an_apostrophe() {
+        match parse_filter_string("tags.contains(\"don't\")").unwrap() {
+            Filter::Contains { value, .. } => assert_eq!(value, "don't"),
+            other => panic!("expected Contains, got {other:?}"),
+        }
+    }
+
+    /// `list(x)` casts a property to a list, which is what tags already is, so
+    /// it is a no-op for filtering purposes.
+    #[test]
+    fn unwraps_a_list_cast() {
+        match parse_filter_string(r#"list(tags).contains("habit")"#).unwrap() {
+            Filter::Contains { path, value } => {
+                assert_eq!(path, "tags");
+                assert_eq!(value, "habit");
+            }
+            other => panic!("expected Contains, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn has_tag_is_a_tag_containment_check() {
+        match parse_filter_string(r#"file.hasTag("financial-scam")"#).unwrap() {
+            Filter::Contains { path, value } => {
+                assert_eq!(path, "tags");
+                assert_eq!(value, "financial-scam");
+            }
+            other => panic!("expected Contains, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn contains_any_matches_if_any_argument_matches() {
+        match parse_filter_string(r#"tags.containsAny("korean", "english")"#).unwrap() {
+            Filter::Or(filters) => {
+                assert_eq!(filters.len(), 2);
+                match &filters[0] {
+                    Filter::Contains { path, value } => {
+                        assert_eq!(path, "tags");
+                        assert_eq!(value, "korean");
+                    }
+                    other => panic!("expected Contains, got {other:?}"),
+                }
+            }
+            other => panic!("expected Or, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn contains_any_with_one_argument_is_a_plain_contains() {
+        match parse_filter_string(r#"tags.containsAny("korean")"#).unwrap() {
+            Filter::Or(filters) => assert_eq!(filters.len(), 1),
+            other => panic!("expected Or, got {other:?}"),
+        }
+    }
+
+    /// 15 views in the vault compare a number. Only time comparisons were
+    /// supported, so every one of them aborted its query.
+    #[test]
+    fn parses_a_numeric_comparison() {
+        match parse_filter_string("be_recurrence >= 3").unwrap() {
+            Filter::NumberCompare { path, op, value } => {
+                assert_eq!(path, "be_recurrence");
+                assert_eq!(op, CompareOp::GreaterOrEqual);
+                assert_eq!(value, 3.0);
+            }
+            other => panic!("expected NumberCompare, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_a_fractional_comparison() {
+        match parse_filter_string("p_survives >= 0.6").unwrap() {
+            Filter::NumberCompare { value, .. } => assert_eq!(value, 0.6),
+            other => panic!("expected NumberCompare, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_a_negative_threshold() {
+        match parse_filter_string("trend_pp < 0").unwrap() {
+            Filter::NumberCompare { op, value, .. } => {
+                assert_eq!(op, CompareOp::LessThan);
+                assert_eq!(value, 0.0);
+            }
+            other => panic!("expected NumberCompare, got {other:?}"),
+        }
+    }
+
+    /// today() alone already worked; today() minus an offset did not.
+    #[test]
+    fn parses_today_minus_an_offset() {
+        let filter = parse_filter_string(r#"file.ctime >= today() - "1d""#).unwrap();
+        match filter {
+            Filter::GreaterOrEqual { path, .. } => assert_eq!(path, "file.ctime"),
+            other => panic!("expected GreaterOrEqual, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn today_minus_an_offset_is_earlier_than_today() {
+        let today = parse_filter_string("file.ctime >= today()").unwrap();
+        let yesterday = parse_filter_string(r#"file.ctime >= today() - "1d""#).unwrap();
+        match (today, yesterday) {
+            (Filter::GreaterOrEqual { time: t, .. }, Filter::GreaterOrEqual { time: y, .. }) => {
+                assert!(y < t, "yesterday's threshold must be earlier than today's");
+            }
+            _ => panic!("expected two GreaterOrEqual filters"),
+        }
+    }
+
+    /// Obsidian also writes `contains` infix, without a dot or parentheses.
+    #[test]
+    fn parses_an_infix_contains() {
+        match parse_filter_string(r#"file.tags contains "data-artifact""#).unwrap() {
+            Filter::Contains { path, value } => {
+                assert_eq!(path, "file.tags");
+                assert_eq!(value, "data-artifact");
+            }
+            other => panic!("expected Contains, got {other:?}"),
+        }
+    }
+
+    /// A quoted number is a string comparison, not a numeric one.
+    #[test]
+    fn a_quoted_number_stays_a_string_comparison() {
+        match parse_filter_string(r#"year == "2025""#).unwrap() {
+            Filter::Equals { value, .. } => assert_eq!(value, "2025"),
+            other => panic!("expected Equals, got {other:?}"),
+        }
+    }
+
+    /// Obsidian writes booleans, numbers and null unquoted. Every equality
+    /// pattern required quotes, so `owned == true` did not fail to match: it
+    /// failed to parse, which aborts the whole query with an error.
+    #[test]
+    fn parses_an_unquoted_true() {
+        match parse_filter_string("owned == true").unwrap() {
+            Filter::Equals { path, value } => {
+                assert_eq!(path, "owned");
+                assert_eq!(value, "true");
+            }
+            other => panic!("expected Equals, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_an_unquoted_false() {
+        match parse_filter_string("note.owned == false").unwrap() {
+            Filter::Equals { path, value } => {
+                assert_eq!(path, "owned");
+                assert_eq!(value, "false");
+            }
+            other => panic!("expected Equals, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_an_unquoted_number() {
+        match parse_filter_string("goal_year == 2025").unwrap() {
+            Filter::Equals { path, value } => {
+                assert_eq!(path, "goal_year");
+                assert_eq!(value, "2025");
+            }
+            other => panic!("expected Equals, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_a_negated_unquoted_literal() {
+        match parse_filter_string("owned != true").unwrap() {
+            Filter::NotEquals { path, value } => {
+                assert_eq!(path, "owned");
+                assert_eq!(value, "true");
+            }
+            other => panic!("expected NotEquals, got {other:?}"),
+        }
+    }
+
+    /// `x != null` asks whether the property is set, which is what Exists means.
+    #[test]
+    fn a_not_null_test_becomes_an_existence_check() {
+        match parse_filter_string("deadline != null").unwrap() {
+            Filter::Exists { path } => assert_eq!(path, "deadline"),
+            other => panic!("expected Exists, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_null_test_becomes_a_negated_existence_check() {
+        match parse_filter_string("reviewed_on == null").unwrap() {
+            Filter::Not(inner) => match *inner {
+                Filter::Exists { path } => assert_eq!(path, "reviewed_on"),
+                other => panic!("expected Exists inside Not, got {other:?}"),
+            },
+            other => panic!("expected Not, got {other:?}"),
+        }
+    }
+
+    /// A quoted "true" is the string, not the boolean, and must stay one.
+    #[test]
+    fn a_quoted_true_is_still_a_string_comparison() {
+        match parse_filter_string(r#"status == "true""#).unwrap() {
+            Filter::Equals { path, value } => {
+                assert_eq!(path, "status");
+                assert_eq!(value, "true");
+            }
+            other => panic!("expected Equals, got {other:?}"),
+        }
+    }
+
+    /// A bare property name is an existence check and must not be swallowed by
+    /// the new literal pattern.
+    #[test]
+    fn a_bare_property_is_still_an_existence_check() {
+        match parse_filter_string("owned").unwrap() {
+            Filter::Exists { path } => assert_eq!(path, "owned"),
+            other => panic!("expected Exists, got {other:?}"),
+        }
+    }
 
     #[test]
     fn test_parse_equals() {

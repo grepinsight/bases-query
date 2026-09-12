@@ -7,6 +7,35 @@ use std::time::SystemTime;
 #[path = "models_test.rs"]
 mod models_test;
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum CompareOp {
+    GreaterThan,
+    LessThan,
+    GreaterOrEqual,
+    LessOrEqual,
+}
+
+impl CompareOp {
+    pub fn parse(op: &str) -> Option<Self> {
+        match op {
+            ">" => Some(Self::GreaterThan),
+            "<" => Some(Self::LessThan),
+            ">=" => Some(Self::GreaterOrEqual),
+            "<=" => Some(Self::LessOrEqual),
+            _ => None,
+        }
+    }
+
+    pub fn test(&self, left: f64, right: f64) -> bool {
+        match self {
+            Self::GreaterThan => left > right,
+            Self::LessThan => left < right,
+            Self::GreaterOrEqual => left >= right,
+            Self::LessOrEqual => left <= right,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Base {
     #[serde(default)]
@@ -46,6 +75,8 @@ pub enum Filter {
     Contains { path: String, value: String },
     StartsWith { path: String, value: String },
     Exists { path: String },
+    /// Numeric comparison against a frontmatter property.
+    NumberCompare { path: String, op: CompareOp, value: f64 },
     GreaterThan { path: String, time: SystemTime },
     LessThan { path: String, time: SystemTime },
     GreaterOrEqual { path: String, time: SystemTime },
@@ -122,6 +153,11 @@ impl Note {
 
         // Handle frontmatter properties
         self.metadata.get(path).and_then(|v| match v {
+            // An explicitly empty field is not a set field. Without this arm a
+            // null falls through to the debug-format catch-all below and
+            // becomes the string "Null", which then satisfies an existence
+            // check and compares unequal to everything.
+            serde_yaml::Value::Null => None,
             serde_yaml::Value::String(s) => {
                 // Try to parse as a date/time if it looks like a date
                 // Support formats: YYYY-MM-DD, YYYY-MM-DDTHH:MM:SS, ISO 8601 with timezone
@@ -197,6 +233,17 @@ impl PropertyValue {
         match self {
             PropertyValue::Array(a) => Some(a),
             _ => None,
+        }
+    }
+
+    /// The property as a number, if it reads as one.
+    ///
+    /// Numbers arrive from frontmatter as strings (serde_yaml numbers are
+    /// stringified upstream), so this parses rather than pattern-matching.
+    pub fn as_number(&self) -> Option<f64> {
+        match self {
+            PropertyValue::String(s) => s.trim().parse().ok(),
+            PropertyValue::Bool(_) | PropertyValue::Array(_) | PropertyValue::Time(_) => None,
         }
     }
 

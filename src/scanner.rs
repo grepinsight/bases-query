@@ -35,14 +35,12 @@ pub fn scan_vault_with(vault_path: &Path, include_content: bool) -> Result<Vec<N
         .par_iter()
         .filter_map(|path| {
             let matter = Matter::<YAML>::new();
-            match parse_note(path, vault_path, &matter, include_content) {
-                Ok(note) => Some(note),
-                Err(_e) => {
+            parse_note(path, vault_path, &matter, include_content)
+                .inspect_err(|_e| {
                     #[cfg(test)]
                     eprintln!("Warning: Failed to parse {:?}: {}", path, _e);
-                    None
-                }
-            }
+                })
+                .ok()
         })
         .collect();
 
@@ -379,7 +377,7 @@ This is test content."#;
         let hidden = hidden_dir.join("hidden.md");
         fs::write(&hidden, "---\ntitle: Hidden\n---\n\n# Hidden").unwrap();
 
-        let notes = scan_vault(temp_dir.path()).unwrap();
+        let notes = scan_vault_with(temp_dir.path(), true).unwrap();
 
         // Should only find the visible file, not the hidden one
         assert_eq!(notes.len(), 1);
@@ -410,7 +408,7 @@ This is test content."#;
             .collect();
         eprintln!("Files in temp dir: {:?}", entries);
 
-        let notes = scan_vault(temp_dir.path()).unwrap();
+        let notes = scan_vault_with(temp_dir.path(), true).unwrap();
 
         // Debug: print what we got
         eprintln!("Found {} notes:", notes.len());
@@ -477,7 +475,7 @@ Content"#;
     #[test]
     fn test_scan_vault_empty_directory() {
         let temp_dir = TempDir::new().unwrap();
-        let notes = scan_vault(temp_dir.path()).unwrap();
+        let notes = scan_vault_with(temp_dir.path(), true).unwrap();
         assert_eq!(notes.len(), 0);
     }
 
