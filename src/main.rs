@@ -93,7 +93,7 @@ fn main() -> Result<()> {
         .context("Failed to parse base file")?;
 
     // Scan the vault for notes
-    let all_notes = scanner::scan_vault(&vault_path)
+    let all_notes = scanner::scan_vault_with(&vault_path, args.interactive)
         .context("Failed to scan vault")?;
 
     // Apply base-level filters

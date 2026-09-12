@@ -5,6 +5,23 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-09-12
+
+### Changed
+
+- Queries are roughly 5x faster: about 5.5s to under 1s on a 30k-note vault.
+  Two causes. The scan read all 163 MB of markdown to evaluate filters that only
+  ever touch frontmatter, so it now reads just the frontmatter block unless the
+  interactive TUI asks for bodies. And the scan sat at a quarter of one core
+  waiting on 30k opens and reads, so it now runs across threads.
+- Scan order is now sorted by path rather than left in filesystem order. Every
+  sort downstream is stable, so rows that tie on the view's sort key used to
+  come back in whatever order the directory walk produced, and threads would
+  have made that vary between runs. Views without a total ordering will report
+  the same rows in a different order than 0.2.0 did. Verified across all 98
+  bases in the vault: 57 byte-identical, 39 differing only in tie order, and 2
+  that filter on `now()` and are unstable between any two runs by nature.
+
 ## [0.2.0] - 2026-09-10
 
 ### Added

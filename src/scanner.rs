@@ -5,56 +5,68 @@ use gray_matter::engine::YAML;
 use gray_matter::Pod;
 use std::collections::HashMap;
 use std::fs;
-use std::path::Path;
+use rayon::prelude::*;
+use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
-pub fn scan_vault(vault_path: &Path) -> Result<Vec<Note>> {
-    let mut notes = Vec::new();
-    let matter = Matter::<YAML>::new();
-
-    for entry in WalkDir::new(vault_path)
+/// Scan the vault for notes.
+///
+/// `include_content` reads each note's body as well as its frontmatter. Only
+/// the interactive TUI needs bodies, for its preview pane; filtering and every
+/// output format read frontmatter alone.
+pub fn scan_vault_with(vault_path: &Path, include_content: bool) -> Result<Vec<Note>> {
+    // Walking is cheap; opening and reading 30k files is not. Collect the
+    // eligible paths first so the expensive half can run in parallel.
+    let paths: Vec<PathBuf> = WalkDir::new(vault_path)
         .follow_links(true)
         .into_iter()
         .filter_map(|e| e.ok())
-    {
-        let path = entry.path();
+        .filter(|entry| entry.file_type().is_file())
+        .map(|entry| entry.into_path())
+        .filter(|path| path.extension().and_then(|s| s.to_str()) == Some("md"))
+        .filter(|path| !is_hidden(path, vault_path))
+        .collect();
 
-        // Skip directories and non-markdown files
-        if !path.is_file() {
-            continue;
-        }
-
-        let ext = path
-            .extension()
-            .and_then(|s| s.to_str())
-            .unwrap_or("");
-
-        if ext != "md" {
-            continue;
-        }
-
-        // Skip hidden files and directories (only check relative to vault_path)
-        if let Ok(relative) = path.strip_prefix(vault_path) {
-            if relative.components().any(|c| {
-                c.as_os_str()
-                    .to_str()
-                    .map(|s| s.starts_with('.'))
-                    .unwrap_or(false)
-            }) {
-                continue;
+    // Each note costs an open, a read and a stat, and the process sits at a
+    // quarter of one core waiting on them. The work is latency-bound rather
+    // than CPU-bound, so spreading it across threads is most of the win: a
+    // 30k-note vault went from about five seconds to well under one.
+    let mut notes: Vec<Note> = paths
+        .par_iter()
+        .filter_map(|path| {
+            let matter = Matter::<YAML>::new();
+            match parse_note(path, vault_path, &matter, include_content) {
+                Ok(note) => Some(note),
+                Err(_e) => {
+                    #[cfg(test)]
+                    eprintln!("Warning: Failed to parse {:?}: {}", path, _e);
+                    None
+                }
             }
-        }
+        })
+        .collect();
 
-        match parse_note(path, vault_path, &matter) {
-            Ok(note) => notes.push(note),
-            Err(_e) => {
-                #[cfg(test)]
-                eprintln!("Warning: Failed to parse {:?}: {}", path, _e);
-            }
-        }
-    }
+    // Threads finish out of order, and every downstream sort is stable, so an
+    // unsorted scan would make identical queries disagree between runs.
+    notes.sort_by(|a, b| a.path.cmp(&b.path));
 
     Ok(notes)
+}
+
+/// Hidden anywhere between the vault root and the file itself.
+///
+/// Checked relative to the vault so a vault living under a dotted directory
+/// does not hide every note inside it.
+fn is_hidden(path: &Path, vault_path: &Path) -> bool {
+    match path.strip_prefix(vault_path) {
+        Ok(relative) => relative.components().any(|c| {
+            c.as_os_str()
+                .to_str()
+                .map(|s| s.starts_with('.'))
+                .unwrap_or(false)
+        }),
+        Err(_) => false,
+    }
 }
 
 fn pod_to_hashmap(pod: &Pod) -> HashMap<String, serde_yaml::Value> {
@@ -106,8 +118,52 @@ fn pod_to_yaml_value(pod: &Pod) -> serde_yaml::Value {
     }
 }
 
-fn parse_note(path: &Path, vault_root: &Path, matter: &Matter<YAML>) -> Result<Note> {
-    let content = fs::read_to_string(path)?;
+/// Bytes read from a note when only its frontmatter is wanted.
+///
+/// Frontmatter sits at the top of the file, so filtering never needs the body.
+/// The vault holds 163 MB of markdown across 30k notes, and reading all of it
+/// to evaluate a filter on a handful of properties cost about five seconds a
+/// query. 64 KB is far above any real frontmatter block and still bounds the
+/// read on a transcript note that runs to megabytes.
+const FRONTMATTER_BUDGET: usize = 64 * 1024;
+
+/// Read a note's frontmatter without reading its body.
+///
+/// Returns the leading slice up to and including the closing `---`. A file that
+/// does not open with a delimiter has no frontmatter, and an empty string parses
+/// to no metadata, which is the correct answer for it.
+fn read_frontmatter(path: &Path) -> Result<String> {
+    use std::io::Read;
+
+    let mut file = fs::File::open(path)?;
+    let mut buffer = vec![0u8; FRONTMATTER_BUDGET];
+    let read = file.read(&mut buffer)?;
+    buffer.truncate(read);
+
+    let head = String::from_utf8_lossy(&buffer);
+    if !head.starts_with("---") {
+        return Ok(String::new());
+    }
+
+    // Keep everything through the closing delimiter so gray_matter sees a
+    // complete block; a truncated one parses as no metadata at all.
+    match head.get(3..).and_then(|rest| rest.find("\n---")) {
+        Some(end) => Ok(head[..3 + end + 4].to_string()),
+        None => Ok(String::new()),
+    }
+}
+
+fn parse_note(
+    path: &Path,
+    vault_root: &Path,
+    matter: &Matter<YAML>,
+    include_content: bool,
+) -> Result<Note> {
+    let content = if include_content {
+        fs::read_to_string(path)?
+    } else {
+        read_frontmatter(path)?
+    };
 
     // Parse frontmatter
     let parsed = matter.parse(&content);
@@ -173,6 +229,77 @@ mod tests {
     use std::fs;
     use tempfile::TempDir;
 
+    /// Filtering never needs a note's body, and reading 163 MB of markdown to
+    /// evaluate a property filter cost about five seconds a query.
+    #[test]
+    fn reads_frontmatter_without_the_body() {
+        let dir = TempDir::new().unwrap();
+        let file = dir.path().join("note.md");
+        fs::write(&file, "---\nstatus: active\n---\n\n# Heading\n\nbody text\n").unwrap();
+
+        let head = read_frontmatter(&file).unwrap();
+
+        assert!(head.contains("status: active"));
+        assert!(!head.contains("body text"));
+    }
+
+    #[test]
+    fn a_note_without_frontmatter_reads_as_empty() {
+        let dir = TempDir::new().unwrap();
+        let file = dir.path().join("note.md");
+        fs::write(&file, "# Just a heading\n\nprose\n").unwrap();
+
+        assert_eq!(read_frontmatter(&file).unwrap(), "");
+    }
+
+    /// An unterminated block is not frontmatter. Returning the partial text
+    /// would hand gray_matter a truncated document to guess at.
+    #[test]
+    fn an_unclosed_frontmatter_block_reads_as_empty() {
+        let dir = TempDir::new().unwrap();
+        let file = dir.path().join("note.md");
+        fs::write(&file, "---\nstatus: active\nno closing delimiter\n").unwrap();
+
+        assert_eq!(read_frontmatter(&file).unwrap(), "");
+    }
+
+    #[test]
+    fn frontmatter_read_matches_a_full_read_for_metadata() {
+        let dir = TempDir::new().unwrap();
+        let file = dir.path().join("note.md");
+        let body = "x".repeat(200_000);
+        fs::write(&file, format!("---\nstatus: active\ntags:\n  - a\n---\n{body}")).unwrap();
+
+        let matter = Matter::<YAML>::new();
+        let full = parse_note(&file, dir.path(), &matter, true).unwrap();
+        let head = parse_note(&file, dir.path(), &matter, false).unwrap();
+
+        assert_eq!(full.metadata, head.metadata);
+        assert_eq!(full.tags, head.tags);
+        assert!(head.content.is_empty());
+    }
+
+    /// The scan runs across threads, which finish out of order. Every sort
+    /// downstream is stable, so without a deterministic scan order two
+    /// identical queries could disagree on rows that tie.
+    #[test]
+    fn scan_order_is_deterministic() {
+        let dir = TempDir::new().unwrap();
+        for name in ["c.md", "a.md", "b.md"] {
+            fs::write(dir.path().join(name), "---\nstatus: active\n---\n").unwrap();
+        }
+
+        let first = scan_vault_with(dir.path(), false).unwrap();
+        let second = scan_vault_with(dir.path(), false).unwrap();
+
+        let names: Vec<&str> = first.iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(names, vec!["a", "b", "c"]);
+        assert_eq!(
+            first.iter().map(|n| &n.path).collect::<Vec<_>>(),
+            second.iter().map(|n| &n.path).collect::<Vec<_>>()
+        );
+    }
+
     #[test]
     fn test_parse_note_with_frontmatter() {
         let temp_dir = TempDir::new().unwrap();
@@ -193,7 +320,7 @@ This is test content."#;
         fs::write(&test_file, content).unwrap();
 
         let matter = Matter::<YAML>::new();
-        let note = parse_note(&test_file, temp_dir.path(), &matter).unwrap();
+        let note = parse_note(&test_file, temp_dir.path(), &matter, true).unwrap();
 
         assert_eq!(note.name, "test");
         assert_eq!(note.ext, "md");
@@ -213,7 +340,7 @@ This is test content."#;
         fs::write(&test_file, content).unwrap();
 
         let matter = Matter::<YAML>::new();
-        let note = parse_note(&test_file, temp_dir.path(), &matter).unwrap();
+        let note = parse_note(&test_file, temp_dir.path(), &matter, true).unwrap();
 
         assert_eq!(note.name, "plain");
         assert_eq!(note.ext, "md");
@@ -232,7 +359,7 @@ This is test content."#;
         fs::write(&test_file, content).unwrap();
 
         let matter = Matter::<YAML>::new();
-        let note = parse_note(&test_file, temp_dir.path(), &matter).unwrap();
+        let note = parse_note(&test_file, temp_dir.path(), &matter, true).unwrap();
 
         assert_eq!(note.name, "nested");
         assert_eq!(note.folder, "sub/folder");
@@ -319,7 +446,7 @@ Content"#;
         fs::write(&test_file, content).unwrap();
 
         let matter = Matter::<YAML>::new();
-        let note = parse_note(&test_file, temp_dir.path(), &matter).unwrap();
+        let note = parse_note(&test_file, temp_dir.path(), &matter, true).unwrap();
 
         assert_eq!(note.tags.len(), 3);
         assert!(note.tags.contains(&"tag1".to_string()));
@@ -341,7 +468,7 @@ Content"#;
         fs::write(&test_file, content).unwrap();
 
         let matter = Matter::<YAML>::new();
-        let note = parse_note(&test_file, temp_dir.path(), &matter).unwrap();
+        let note = parse_note(&test_file, temp_dir.path(), &matter, true).unwrap();
 
         assert!(note.metadata.contains_key("priority"));
         assert!(note.metadata.contains_key("score"));
@@ -363,7 +490,7 @@ Content"#;
         fs::write(&test_file, content).unwrap();
 
         let matter = Matter::<YAML>::new();
-        let note = parse_note(&test_file, temp_dir.path(), &matter).unwrap();
+        let note = parse_note(&test_file, temp_dir.path(), &matter, true).unwrap();
 
         assert_eq!(note.metadata.len(), 0);
         assert_eq!(note.tags.len(), 0);

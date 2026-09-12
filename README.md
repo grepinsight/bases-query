@@ -24,7 +24,8 @@ A standalone Rust tool that replicates Obsidian Bases functionality for querying
 - **View Selection**: Select specific views from multi-view base files
 - **View Discovery**: `--list-views` enumerates every base/view pair in the vault as
   JSON, each with its declared column order
-- **Fast**: Built in Rust for performance
+- **Fast**: scans in parallel and reads only frontmatter, so a 30k-note vault
+  queries in under a second
 - **Standalone**: No Obsidian required
 
 ## Installation
