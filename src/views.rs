@@ -180,7 +180,10 @@ views:
 
     #[test]
     fn skips_hidden_directories() {
-        let vault = vault_with(&[(".obsidian/cache.base", ONE_VIEW), ("Projects.base", ONE_VIEW)]);
+        let vault = vault_with(&[
+            (".obsidian/cache.base", ONE_VIEW),
+            ("Projects.base", ONE_VIEW),
+        ]);
 
         let views = list_views(vault.path()).unwrap();
 

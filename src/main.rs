@@ -154,14 +154,21 @@ fn vault_view() -> View {
         view_type: "table".to_string(),
         name: "--where".to_string(),
         order: vec!["file.name".into(), "file.folder".into(), "tags".into()],
-        sort: vec![Sort { property: "file.path".into(), direction: SortDirection::ASC }],
+        sort: vec![Sort {
+            property: "file.path".into(),
+            direction: SortDirection::ASC,
+        }],
         filters: None,
     }
 }
 
 fn main() -> Result<()> {
     let args = Args::parse();
-    let level = log_level(args.verbose, args.quiet, std::env::var("LOG_LEVEL").ok().as_deref());
+    let level = log_level(
+        args.verbose,
+        args.quiet,
+        std::env::var("LOG_LEVEL").ok().as_deref(),
+    );
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_max_level(level)
@@ -179,7 +186,11 @@ fn main() -> Result<()> {
     // A file written with -o is read by something other than this terminal.
     let stdout_is_tty = args.output.is_none() && std::io::stdout().is_terminal();
     if matches!(format, OutputFormat::Table)
-        && use_plain(plain_flag, std::env::var_os("NO_COLOR").is_some(), stdout_is_tty)
+        && use_plain(
+            plain_flag,
+            std::env::var_os("NO_COLOR").is_some(),
+            stdout_is_tty,
+        )
     {
         format = OutputFormat::Tsv;
     }
@@ -189,42 +200,55 @@ fn main() -> Result<()> {
     let mode = resolve_mode(args.list_views, args.base_file, cli_filter.is_some())?;
 
     // Determine vault path: --vault flag, then $VAULT env var, then $OBSIDIAN_VAULT_PATH, then current dir
-    let vault_path = args.vault.or_else(|| {
-        std::env::var("OBSIDIAN_VAULT_PATH")
-            .ok()
-            .map(PathBuf::from)
-    }).unwrap_or_else(|| std::env::current_dir().expect("Failed to get current directory"));
+    let vault_path = args
+        .vault
+        .or_else(|| std::env::var("OBSIDIAN_VAULT_PATH").ok().map(PathBuf::from))
+        .unwrap_or_else(|| std::env::current_dir().expect("Failed to get current directory"));
 
     let base = match &mode {
         Mode::ListViews => {
-            let views = views::list_views(&vault_path)
-                .context("Failed to enumerate views")?;
+            let views = views::list_views(&vault_path).context("Failed to enumerate views")?;
             println!("{}", serde_json::to_string_pretty(&views)?);
             return Ok(());
         }
-        Mode::Query(path) => Some(parser::parse_base_file(path).context("Failed to parse base file")?),
+        Mode::Query(path) => {
+            Some(parser::parse_base_file(path).context("Failed to parse base file")?)
+        }
         Mode::Vault => None,
     };
 
     // Bodies are the slow part of a scan: read them only when something shows or filters on them.
     let read_bodies = args.interactive || cli_filter.as_ref().is_some_and(|f| f.reads_content());
-    let all_notes = scanner::scan_vault_with(&vault_path, read_bodies)
-        .context("Failed to scan vault")?;
-    debug!(notes = all_notes.len(), bodies = read_bodies, ms = started.elapsed().as_millis() as u64, "scanned");
+    let all_notes =
+        scanner::scan_vault_with(&vault_path, read_bodies).context("Failed to scan vault")?;
+    debug!(
+        notes = all_notes.len(),
+        bodies = read_bodies,
+        ms = started.elapsed().as_millis() as u64,
+        "scanned"
+    );
 
     let default_view = vault_view();
     let (view, mut filters) = match &base {
         Some(base) => {
             let view = match &args.view {
-                Some(name) => base.views.iter().find(|v| &v.name == name)
+                Some(name) => base
+                    .views
+                    .iter()
+                    .find(|v| &v.name == name)
                     .context(format!("View '{}' not found", name))?,
-                None => base.views.first().context("No views defined in base file")?,
+                None => base
+                    .views
+                    .first()
+                    .context("No views defined in base file")?,
             };
             let mut filters = vec![filter_parser::parse_filter_group(&base.filters)
                 .context("Failed to parse base filters")?];
             if let Some(group) = &view.filters {
-                filters.push(filter_parser::parse_filter_group(group)
-                    .context("Failed to parse view filters")?);
+                filters.push(
+                    filter_parser::parse_filter_group(group)
+                        .context("Failed to parse view filters")?,
+                );
             }
             (view, filters)
         }
@@ -248,8 +272,8 @@ fn main() -> Result<()> {
         return tui::run_interactive(view_notes);
     }
 
-    let output = output::format_output(&view_notes, view, format)
-        .context("Failed to format output")?;
+    let output =
+        output::format_output(&view_notes, view, format).context("Failed to format output")?;
 
     // Write output
     if let Some(output_path) = args.output {
@@ -259,7 +283,11 @@ fn main() -> Result<()> {
     } else {
         print!("{}", output);
     }
-    info!(matched = view_notes.len(), ms = started.elapsed().as_millis() as u64, "done");
+    info!(
+        matched = view_notes.len(),
+        ms = started.elapsed().as_millis() as u64,
+        "done"
+    );
 
     Ok(())
 }
@@ -269,29 +297,44 @@ mod tests {
 
     #[test]
     fn json_flag_selects_json() {
-        assert!(matches!(resolve_format(None, true).unwrap(), OutputFormat::Json));
+        assert!(matches!(
+            resolve_format(None, true).unwrap(),
+            OutputFormat::Json
+        ));
     }
 
     #[test]
     fn json_flag_agrees_with_an_explicit_json_format() {
-        assert!(matches!(resolve_format(Some("json"), true).unwrap(), OutputFormat::Json));
+        assert!(matches!(
+            resolve_format(Some("json"), true).unwrap(),
+            OutputFormat::Json
+        ));
     }
 
     #[test]
     fn json_flag_with_another_format_is_rejected() {
         let msg = resolve_format(Some("list"), true).unwrap_err().to_string();
-        assert!(msg.contains("--json") && msg.contains("list"), "should name both: {msg}");
+        assert!(
+            msg.contains("--json") && msg.contains("list"),
+            "should name both: {msg}"
+        );
     }
 
     #[test]
     fn no_format_means_table() {
-        assert!(matches!(resolve_format(None, false).unwrap(), OutputFormat::Table));
+        assert!(matches!(
+            resolve_format(None, false).unwrap(),
+            OutputFormat::Table
+        ));
     }
 
     #[test]
     fn an_unknown_format_is_rejected() {
         let msg = resolve_format(Some("csv"), false).unwrap_err().to_string();
-        assert!(msg.contains("csv") && msg.contains("table, json, list"), "{msg}");
+        assert!(
+            msg.contains("csv") && msg.contains("table, json, list"),
+            "{msg}"
+        );
     }
 
     #[test]
@@ -324,7 +367,11 @@ mod tests {
     fn log_level_env_overrides_the_flags() {
         use tracing::Level;
         assert_eq!(log_level(0, true, Some("debug")), Level::DEBUG);
-        assert_eq!(log_level(2, false, Some("nonsense")), Level::DEBUG, "bad env falls back to flags");
+        assert_eq!(
+            log_level(2, false, Some("nonsense")),
+            Level::DEBUG,
+            "bad env falls back to flags"
+        );
     }
 
     #[test]
@@ -335,13 +382,19 @@ mod tests {
     #[test]
     fn a_base_file_alone_queries_it() {
         let path = PathBuf::from("Projects.base");
-        assert_eq!(resolve_mode(false, Some(path.clone()), false).unwrap(), Mode::Query(path));
+        assert_eq!(
+            resolve_mode(false, Some(path.clone()), false).unwrap(),
+            Mode::Query(path)
+        );
     }
 
     #[test]
     fn a_base_file_with_filters_still_queries_it() {
         let path = PathBuf::from("Projects.base");
-        assert_eq!(resolve_mode(false, Some(path.clone()), true).unwrap(), Mode::Query(path));
+        assert_eq!(
+            resolve_mode(false, Some(path.clone()), true).unwrap(),
+            Mode::Query(path)
+        );
     }
 
     #[test]
@@ -355,23 +408,44 @@ mod tests {
     fn list_views_with_a_base_file_is_rejected() {
         let err = resolve_mode(true, Some(PathBuf::from("Projects.base")), false).unwrap_err();
         let msg = err.to_string();
-        assert!(msg.contains("--list-views"), "message should name the flag: {msg}");
-        assert!(msg.contains("takes no base file"), "message should say why: {msg}");
+        assert!(
+            msg.contains("--list-views"),
+            "message should name the flag: {msg}"
+        );
+        assert!(
+            msg.contains("takes no base file"),
+            "message should say why: {msg}"
+        );
     }
 
     #[test]
     fn list_views_with_filters_is_rejected() {
         let msg = resolve_mode(true, None, true).unwrap_err().to_string();
-        assert!(msg.contains("--list-views"), "message should name the flag: {msg}");
-        assert!(msg.contains("--where"), "message should name the conflicting flag: {msg}");
+        assert!(
+            msg.contains("--list-views"),
+            "message should name the flag: {msg}"
+        );
+        assert!(
+            msg.contains("--where"),
+            "message should name the conflicting flag: {msg}"
+        );
     }
 
     #[test]
     fn nothing_given_explains_every_option() {
         let err = resolve_mode(false, None, false).unwrap_err();
         let msg = err.to_string();
-        assert!(msg.contains(".base file"), "message should name the argument: {msg}");
-        assert!(msg.contains("--where"), "message should offer ad-hoc filters: {msg}");
-        assert!(msg.contains("--list-views"), "message should offer the alternative: {msg}");
+        assert!(
+            msg.contains(".base file"),
+            "message should name the argument: {msg}"
+        );
+        assert!(
+            msg.contains("--where"),
+            "message should offer ad-hoc filters: {msg}"
+        );
+        assert!(
+            msg.contains("--list-views"),
+            "message should offer the alternative: {msg}"
+        );
     }
 }

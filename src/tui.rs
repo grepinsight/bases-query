@@ -213,20 +213,12 @@ fn run_app<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result<()> 
                             // Exit TUI, edit, then re-enter
                             disable_raw_mode()?;
                             let mut stdout = io::stdout();
-                            execute!(
-                                stdout,
-                                LeaveAlternateScreen,
-                                DisableMouseCapture
-                            )?;
+                            execute!(stdout, LeaveAlternateScreen, DisableMouseCapture)?;
 
                             let _ = app.edit_note();
 
                             enable_raw_mode()?;
-                            execute!(
-                                stdout,
-                                EnterAlternateScreen,
-                                EnableMouseCapture
-                            )?;
+                            execute!(stdout, EnterAlternateScreen, EnableMouseCapture)?;
                             terminal.clear()?;
                             app.pending_gg = false;
                         }

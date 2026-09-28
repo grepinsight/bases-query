@@ -60,27 +60,59 @@ pub struct FilterGroup {
 #[serde(untagged)]
 pub enum FilterExpression {
     String(String),
-    Not { not: Box<FilterExpression> },
+    Not {
+        not: Box<FilterExpression>,
+    },
     Group {
         and: Option<Vec<FilterExpression>>,
         or: Option<Vec<FilterExpression>>,
-        not: Option<Vec<FilterExpression>>
+        not: Option<Vec<FilterExpression>>,
     },
 }
 
 #[derive(Debug, Clone)]
 pub enum Filter {
-    Equals { path: String, value: String },
-    NotEquals { path: String, value: String },
-    Contains { path: String, value: String },
-    StartsWith { path: String, value: String },
-    Exists { path: String },
+    Equals {
+        path: String,
+        value: String,
+    },
+    NotEquals {
+        path: String,
+        value: String,
+    },
+    Contains {
+        path: String,
+        value: String,
+    },
+    StartsWith {
+        path: String,
+        value: String,
+    },
+    Exists {
+        path: String,
+    },
     /// Numeric comparison against a frontmatter property.
-    NumberCompare { path: String, op: CompareOp, value: f64 },
-    GreaterThan { path: String, time: SystemTime },
-    LessThan { path: String, time: SystemTime },
-    GreaterOrEqual { path: String, time: SystemTime },
-    LessOrEqual { path: String, time: SystemTime },
+    NumberCompare {
+        path: String,
+        op: CompareOp,
+        value: f64,
+    },
+    GreaterThan {
+        path: String,
+        time: SystemTime,
+    },
+    LessThan {
+        path: String,
+        time: SystemTime,
+    },
+    GreaterOrEqual {
+        path: String,
+        time: SystemTime,
+    },
+    LessOrEqual {
+        path: String,
+        time: SystemTime,
+    },
     Not(Box<Filter>),
     And(Vec<Filter>),
     Or(Vec<Filter>),
@@ -105,7 +137,9 @@ impl Filter {
             | Filter::GreaterOrEqual { path, .. }
             | Filter::LessOrEqual { path, .. } => vec![path.as_str()],
             Filter::Not(inner) => inner.paths(),
-            Filter::And(parts) | Filter::Or(parts) => parts.iter().flat_map(Filter::paths).collect(),
+            Filter::And(parts) | Filter::Or(parts) => {
+                parts.iter().flat_map(Filter::paths).collect()
+            }
         }
     }
 
@@ -199,11 +233,16 @@ impl Note {
                 } else if let Ok(dt) = chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d") {
                     // Date only (e.g., "2025-09-30")
                     let datetime = dt.and_hms_opt(0, 0, 0)?;
-                    let utc_datetime = chrono::DateTime::<chrono::Utc>::from_naive_utc_and_offset(datetime, chrono::Utc);
+                    let utc_datetime = chrono::DateTime::<chrono::Utc>::from_naive_utc_and_offset(
+                        datetime,
+                        chrono::Utc,
+                    );
                     Some(PropertyValue::Time(utc_datetime.into()))
-                } else if let Ok(dt) = chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S") {
+                } else if let Ok(dt) = chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S")
+                {
                     // DateTime without timezone (e.g., "2025-09-29T22:13:56")
-                    let utc_datetime = chrono::DateTime::<chrono::Utc>::from_naive_utc_and_offset(dt, chrono::Utc);
+                    let utc_datetime =
+                        chrono::DateTime::<chrono::Utc>::from_naive_utc_and_offset(dt, chrono::Utc);
                     Some(PropertyValue::Time(utc_datetime.into()))
                 } else if let Ok(num) = s.parse::<i64>() {
                     // Unix timestamp

@@ -9,7 +9,9 @@ use crate::models::{Filter, Note, PropertyValue};
 /// `owned == true` compared against nothing and matched nothing.
 fn property_equals(note: &Note, path: &str, value: &str) -> Option<bool> {
     match note.get_property(path)? {
-        PropertyValue::Bool(b) => Some(value.eq_ignore_ascii_case(if b { "true" } else { "false" })),
+        PropertyValue::Bool(b) => {
+            Some(value.eq_ignore_ascii_case(if b { "true" } else { "false" }))
+        }
         prop => prop.as_string().map(|s| s == value),
     }
 }
@@ -167,10 +169,7 @@ mod tests {
             "created_at".to_string(),
             serde_yaml::Value::String("2025-01-01".to_string()),
         );
-        metadata.insert(
-            "priority".to_string(),
-            serde_yaml::Value::Number(1.into()),
-        );
+        metadata.insert("priority".to_string(), serde_yaml::Value::Number(1.into()));
 
         Note {
             path: PathBuf::from("test.md"),
@@ -446,12 +445,10 @@ mod tests {
                 value: "md".to_string(),
             },
             Filter::And(vec![
-                Filter::Or(vec![
-                    Filter::StartsWith {
-                        path: "file.name".to_string(),
-                        value: "Project -".to_string(),
-                    },
-                ]),
+                Filter::Or(vec![Filter::StartsWith {
+                    path: "file.name".to_string(),
+                    value: "Project -".to_string(),
+                }]),
                 Filter::Not(Box::new(Filter::Contains {
                     path: "tags".to_string(),
                     value: "archive".to_string(),

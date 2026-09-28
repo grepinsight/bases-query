@@ -33,7 +33,10 @@ mod property_value_tests {
     #[test]
     fn test_as_array_from_array() {
         let val = PropertyValue::Array(vec!["a".to_string(), "b".to_string()]);
-        assert_eq!(val.as_array(), Some(&["a".to_string(), "b".to_string()][..]));
+        assert_eq!(
+            val.as_array(),
+            Some(&["a".to_string(), "b".to_string()][..])
+        );
     }
 
     #[test]
@@ -128,10 +131,7 @@ mod note_tests {
             "title".to_string(),
             serde_yaml::Value::String("Test Note".to_string()),
         );
-        metadata.insert(
-            "priority".to_string(),
-            serde_yaml::Value::Number(1.into()),
-        );
+        metadata.insert("priority".to_string(), serde_yaml::Value::Number(1.into()));
 
         Note {
             path: PathBuf::from("/vault/folder/test.md"),
@@ -231,8 +231,14 @@ mod note_tests {
 
     #[test]
     fn test_filter_reads_content_only_when_it_names_file_content() {
-        let body = Filter::Contains { path: "file.content".into(), value: "NFC".into() };
-        let tag = Filter::Contains { path: "tags".into(), value: "magic".into() };
+        let body = Filter::Contains {
+            path: "file.content".into(),
+            value: "NFC".into(),
+        };
+        let tag = Filter::Contains {
+            path: "tags".into(),
+            value: "magic".into(),
+        };
         let nested = Filter::And(vec![tag.clone(), Filter::Not(Box::new(body.clone()))]);
         assert!(body.reads_content());
         assert!(nested.reads_content());
@@ -278,6 +284,10 @@ filters:
             Ok(base) => println!("Deserialized successfully: {:#?}", base.filters),
             Err(e) => println!("Failed to deserialize: {}", e),
         }
-        assert!(result.is_ok(), "Failed to deserialize array comparison filter: {:?}", result.err());
+        assert!(
+            result.is_ok(),
+            "Failed to deserialize array comparison filter: {:?}",
+            result.err()
+        );
     }
 }

@@ -6,7 +6,8 @@ use std::time::{Duration, SystemTime};
 
 pub fn parse_filter_group(group: &FilterGroup) -> Result<Filter> {
     if let Some(and_filters) = &group.and {
-        let filters: Result<Vec<Filter>> = and_filters.iter().map(parse_filter_expression).collect();
+        let filters: Result<Vec<Filter>> =
+            and_filters.iter().map(parse_filter_expression).collect();
         Ok(Filter::And(filters?))
     } else if let Some(or_filters) = &group.or {
         let filters: Result<Vec<Filter>> = or_filters.iter().map(parse_filter_expression).collect();
@@ -59,7 +60,10 @@ pub fn parse_filter_expression(expr: &FilterExpression) -> Result<Filter> {
 /// at least one `--any` must hold when any are given. `None` means no filter.
 pub fn parse_cli_filters(where_exprs: &[String], any_exprs: &[String]) -> Result<Option<Filter>> {
     let parse_all = |flag: &str, exprs: &[String]| -> Result<Vec<Filter>> {
-        exprs.iter().map(|e| parse_cli_expression(flag, e)).collect()
+        exprs
+            .iter()
+            .map(|e| parse_cli_expression(flag, e))
+            .collect()
     };
     let mut parts = parse_all("--where", where_exprs)?;
     if !any_exprs.is_empty() {
@@ -71,13 +75,15 @@ pub fn parse_cli_filters(where_exprs: &[String], any_exprs: &[String]) -> Result
 fn parse_cli_expression(flag: &str, expr: &str) -> Result<Filter> {
     let filter = parse_filter_string(expr)
         .map_err(|e| anyhow!("{flag} '{expr}': {e}. Use Bases syntax, e.g. status == \"draft\" or tags.contains(\"x\")"))?;
-    if let Some(bad) = filter
-        .paths()
-        .into_iter()
-        .find(|p| p.strip_prefix("file.").is_some_and(|f| !FILE_FIELDS.contains(&f)))
-    {
+    if let Some(bad) = filter.paths().into_iter().find(|p| {
+        p.strip_prefix("file.")
+            .is_some_and(|f| !FILE_FIELDS.contains(&f))
+    }) {
         let valid: Vec<String> = FILE_FIELDS.iter().map(|f| format!("file.{f}")).collect();
-        return Err(anyhow!("{flag} '{expr}': unknown field {bad}. Valid file fields: {}", valid.join(", ")));
+        return Err(anyhow!(
+            "{flag} '{expr}': unknown field {bad}. Valid file fields: {}",
+            valid.join(", ")
+        ));
     }
     Ok(filter)
 }
@@ -123,7 +129,11 @@ pub fn parse_filter_string(s: &str) -> Result<Filter> {
     let list_cast_re = Regex::new(r#"^list\(([\w.]+)\)(.*)$"#)?;
     let unwrapped;
     let s = if let Some(caps) = list_cast_re.captures(s) {
-        unwrapped = format!("{}{}", caps.get(1).unwrap().as_str(), caps.get(2).unwrap().as_str());
+        unwrapped = format!(
+            "{}{}",
+            caps.get(1).unwrap().as_str(),
+            caps.get(2).unwrap().as_str()
+        );
         unwrapped.as_str()
     } else {
         s
@@ -350,9 +360,12 @@ mod tests {
 
     #[test]
     fn repeated_where_expressions_are_anded() {
-        let f = parse_cli_filters(&exprs(&[r#"tags.contains("magic")"#, r#"status == "draft""#]), &[])
-            .unwrap()
-            .unwrap();
+        let f = parse_cli_filters(
+            &exprs(&[r#"tags.contains("magic")"#, r#"status == "draft""#]),
+            &[],
+        )
+        .unwrap()
+        .unwrap();
         match f {
             Filter::And(parts) => assert_eq!(parts.len(), 2),
             other => panic!("expected And, got {other:?}"),
@@ -383,9 +396,14 @@ mod tests {
 
     #[test]
     fn an_unparseable_expression_is_named_with_its_flag() {
-        let msg = parse_cli_filters(&exprs(&["status = draft"]), &[]).unwrap_err().to_string();
+        let msg = parse_cli_filters(&exprs(&["status = draft"]), &[])
+            .unwrap_err()
+            .to_string();
         assert!(msg.contains("--where"), "should name the flag: {msg}");
-        assert!(msg.contains("status = draft"), "should quote the expression: {msg}");
+        assert!(
+            msg.contains("status = draft"),
+            "should quote the expression: {msg}"
+        );
     }
 
     /// `file.contnet` parses fine and then matches nothing, which reads as "no
@@ -395,8 +413,14 @@ mod tests {
         let msg = parse_cli_filters(&exprs(&[r#"file.contnet.contains("NFC")"#]), &[])
             .unwrap_err()
             .to_string();
-        assert!(msg.contains("file.contnet"), "should name the bad field: {msg}");
-        assert!(msg.contains("file.content"), "should list the valid fields: {msg}");
+        assert!(
+            msg.contains("file.contnet"),
+            "should name the bad field: {msg}"
+        );
+        assert!(
+            msg.contains("file.content"),
+            "should list the valid fields: {msg}"
+        );
     }
 
     /// `["']([^"']*)["']` stops at the first quote of either kind, so a value
@@ -869,7 +893,16 @@ mod tests {
         let filter2 = parse_filter_string(r#"tags.contains("seeking")"#).unwrap();
 
         match (&filter1, &filter2) {
-            (Filter::Contains { path: p1, value: v1 }, Filter::Contains { path: p2, value: v2 }) => {
+            (
+                Filter::Contains {
+                    path: p1,
+                    value: v1,
+                },
+                Filter::Contains {
+                    path: p2,
+                    value: v2,
+                },
+            ) => {
                 assert_eq!(p1, p2);
                 assert_eq!(v1, v2);
             }

@@ -77,10 +77,7 @@ fn format_table(notes: &[Note], view: &View) -> Result<String> {
     output.push('\n');
 
     // Print separator
-    let separator: Vec<String> = col_widths
-        .iter()
-        .map(|&w| "-".repeat(w))
-        .collect();
+    let separator: Vec<String> = col_widths.iter().map(|&w| "-".repeat(w)).collect();
     output.push_str(&separator.join("-+-"));
     output.push('\n');
 
@@ -217,11 +214,19 @@ mod tests {
     #[test]
     fn tsv_is_a_tab_separated_header_then_one_row_per_note() {
         let notes = vec![note_at("a/One.md", "One"), note_at("b/Two.md", "Two")];
-        let out = format_output(&notes, &view_with(vec!["file.name", "file.folder"]), OutputFormat::Tsv).unwrap();
+        let out = format_output(
+            &notes,
+            &view_with(vec!["file.name", "file.folder"]),
+            OutputFormat::Tsv,
+        )
+        .unwrap();
         let lines: Vec<&str> = out.lines().collect();
         assert_eq!(lines[0], "file.name\tfile.folder");
         assert_eq!(lines.len(), 3);
-        assert!(!out.contains(" | ") && !out.contains("-+-"), "no table art in plain output: {out}");
+        assert!(
+            !out.contains(" | ") && !out.contains("-+-"),
+            "no table art in plain output: {out}"
+        );
     }
 
     /// A tab or newline inside a value would split one note across columns or rows.

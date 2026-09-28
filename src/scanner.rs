@@ -1,11 +1,11 @@
 use crate::models::Note;
 use anyhow::Result;
-use gray_matter::Matter;
 use gray_matter::engine::YAML;
+use gray_matter::Matter;
 use gray_matter::Pod;
+use rayon::prelude::*;
 use std::collections::HashMap;
 use std::fs;
-use rayon::prelude::*;
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
@@ -98,17 +98,13 @@ fn pod_to_yaml_value(pod: &Pod) -> serde_yaml::Value {
         }
         Pod::Boolean(b) => serde_yaml::Value::Bool(*b),
         Pod::Array(arr) => {
-            let values: Vec<serde_yaml::Value> =
-                arr.iter().map(pod_to_yaml_value).collect();
+            let values: Vec<serde_yaml::Value> = arr.iter().map(pod_to_yaml_value).collect();
             serde_yaml::Value::Sequence(values)
         }
         Pod::Hash(map) => {
             let mut yaml_map = serde_yaml::Mapping::new();
             for (k, v) in map.iter() {
-                yaml_map.insert(
-                    serde_yaml::Value::String(k.clone()),
-                    pod_to_yaml_value(v),
-                );
+                yaml_map.insert(serde_yaml::Value::String(k.clone()), pod_to_yaml_value(v));
             }
             serde_yaml::Value::Mapping(yaml_map)
         }
@@ -233,7 +229,11 @@ mod tests {
     fn reads_frontmatter_without_the_body() {
         let dir = TempDir::new().unwrap();
         let file = dir.path().join("note.md");
-        fs::write(&file, "---\nstatus: active\n---\n\n# Heading\n\nbody text\n").unwrap();
+        fs::write(
+            &file,
+            "---\nstatus: active\n---\n\n# Heading\n\nbody text\n",
+        )
+        .unwrap();
 
         let head = read_frontmatter(&file).unwrap();
 
@@ -266,7 +266,11 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let file = dir.path().join("note.md");
         let body = "x".repeat(200_000);
-        fs::write(&file, format!("---\nstatus: active\ntags:\n  - a\n---\n{body}")).unwrap();
+        fs::write(
+            &file,
+            format!("---\nstatus: active\ntags:\n  - a\n---\n{body}"),
+        )
+        .unwrap();
 
         let matter = Matter::<YAML>::new();
         let full = parse_note(&file, dir.path(), &matter, true).unwrap();
@@ -393,7 +397,11 @@ This is test content."#;
         for i in 1..=3 {
             let file = temp_dir.path().join(format!("note{}.md", i));
             eprintln!("Creating: {:?}", file);
-            fs::write(&file, format!("---\ntitle: Note {}\n---\n\n# Note {}", i, i)).unwrap();
+            fs::write(
+                &file,
+                format!("---\ntitle: Note {}\n---\n\n# Note {}", i, i),
+            )
+            .unwrap();
             assert!(file.exists(), "File should exist: {:?}", file);
         }
 
