@@ -90,6 +90,11 @@ bases-query Projects.base -v Active --where 'priority >= 2'
 - Without a base file, the table shows `file.name`, `file.folder`, `tags`, sorted by path. `--view` needs a base file.
 - For anything more complex than AND-of-ORs, write a `.base` file.
 
+### Piping and logs
+
+- When stdout is not a terminal (or `NO_COLOR` is set, or `-o` is given), the table becomes tab-separated rows with a header, ready for `cut` and `awk`. `--no-plain` keeps the table.
+- Diagnostics go to stderr only, so stdout is always just data. `LOG_LEVEL=debug` overrides `--verbose` and `-q`.
+
 ### Options
 
 ```
@@ -109,6 +114,11 @@ Options:
       --list-views       List every base/view pair in the vault as JSON, then exit
       --where <EXPR>     Filter every note must match; repeat to AND
       --any <EXPR>       Filter; a note must match at least one --any
+      --json             Same as -f json
+      --plain            Tab-separated rows instead of a table
+      --no-plain         Draw the table even when piped
+      --verbose          Info logs on stderr; twice for debug
+  -q, --quiet            Errors only on stderr
   -h, --help             Print help
   -V, --version          Print version
 ```

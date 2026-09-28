@@ -5,6 +5,25 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-09-28
+
+### Added
+
+- `--json`, shorthand for `-f json`. Combining it with a different `-f` is an
+  error.
+- `--plain` / `--no-plain`. The table becomes tab-separated rows when stdout is
+  not a terminal, when `NO_COLOR` is set, or when writing with `-o`.
+- Diagnostics on stderr through `tracing`: warnings by default, `--verbose`
+  (twice for debug), `-q` for errors only, and `LOG_LEVEL` to override.
+- A Justfile with `build`, `test`, `lint`, `install` and `tag`.
+
+### Changed
+
+- **Piped table output is now TSV instead of `|`-drawn columns.** Pass
+  `--no-plain` to keep the old table in a pipe.
+- An unknown `-f` value is an error instead of a warning plus table output.
+- `-o FILE` no longer prints "Output written to" on stdout (it is an info log).
+
 ## [0.5.0] - 2026-09-28
 
 ### Added

@@ -1,4 +1,4 @@
-use crate::models::{Note, SortDirection, View};
+use crate::models::{Note, PropertyValue, SortDirection, View};
 use anyhow::Result;
 use serde_json::json;
 
@@ -7,6 +7,8 @@ pub enum OutputFormat {
     Table,
     Json,
     List,
+    /// The table's rows as tab-separated values: what a pipe gets instead of table art.
+    Tsv,
 }
 
 pub fn format_output(notes: &[Note], view: &View, format: OutputFormat) -> Result<String> {
@@ -43,6 +45,7 @@ pub fn format_output(notes: &[Note], view: &View, format: OutputFormat) -> Resul
         OutputFormat::Table => format_table(&sorted_notes, view),
         OutputFormat::Json => format_json(&sorted_notes, view),
         OutputFormat::List => format_list(&sorted_notes),
+        OutputFormat::Tsv => Ok(format_tsv(&sorted_notes, view)),
     }
 }
 
@@ -50,40 +53,7 @@ fn format_table(notes: &[Note], view: &View) -> Result<String> {
     if notes.is_empty() {
         return Ok("No notes found.".to_string());
     }
-
-    // Determine columns to show
-    let columns = if view.order.is_empty() {
-        vec!["file.name".to_string(), "tags".to_string()]
-    } else {
-        view.order.clone()
-    };
-
-    // Build table data
-    let mut rows: Vec<Vec<String>> = Vec::new();
-
-    // Header row
-    rows.push(columns.iter().map(|c| c.to_string()).collect());
-
-    // Data rows
-    for note in notes {
-        let mut row = Vec::new();
-        for col in &columns {
-            let value = match note.get_property(col) {
-                Some(prop) => match prop {
-                    crate::models::PropertyValue::String(s) => s,
-                    crate::models::PropertyValue::Array(arr) => arr.join(", "),
-                    crate::models::PropertyValue::Bool(b) => b.to_string(),
-                    crate::models::PropertyValue::Time(_) => {
-                        prop.as_string().unwrap_or_default()
-                    }
-                },
-                None => String::new(),
-            };
-            row.push(value);
-        }
-        rows.push(row);
-    }
-
+    let rows = table_rows(notes, view);
     // Format as simple text table
     let mut output = String::new();
 
@@ -167,6 +137,38 @@ fn format_json(notes: &[Note], view: &View) -> Result<String> {
     Ok(serde_json::to_string_pretty(&json_notes)?)
 }
 
+/// Header row, then one row of display strings per note, for the view's columns.
+fn table_rows(notes: &[Note], view: &View) -> Vec<Vec<String>> {
+    let columns = if view.order.is_empty() {
+        vec!["file.name".to_string(), "tags".to_string()]
+    } else {
+        view.order.clone()
+    };
+    let mut rows = vec![columns.clone()];
+    for note in notes {
+        rows.push(columns.iter().map(|col| cell(note, col)).collect());
+    }
+    rows
+}
+
+fn cell(note: &Note, column: &str) -> String {
+    match note.get_property(column) {
+        Some(PropertyValue::String(s)) => s,
+        Some(PropertyValue::Array(arr)) => arr.join(", "),
+        Some(PropertyValue::Bool(b)) => b.to_string(),
+        Some(prop @ PropertyValue::Time(_)) => prop.as_string().unwrap_or_default(),
+        None => String::new(),
+    }
+}
+
+fn format_tsv(notes: &[Note], view: &View) -> String {
+    let clean = |c: &String| c.replace(['\t', '\n', '\r'], " ");
+    table_rows(notes, view)
+        .iter()
+        .map(|row| row.iter().map(clean).collect::<Vec<_>>().join("\t") + "\n")
+        .collect()
+}
+
 fn format_list(notes: &[Note]) -> Result<String> {
     let mut output = String::new();
     for note in notes {
@@ -212,6 +214,31 @@ mod tests {
 
     /// The plugin navigates by `file.path`, so it must be present even when the
     /// base's view never asked for it. Only 10 of the vault's first 50 bases do.
+    #[test]
+    fn tsv_is_a_tab_separated_header_then_one_row_per_note() {
+        let notes = vec![note_at("a/One.md", "One"), note_at("b/Two.md", "Two")];
+        let out = format_output(&notes, &view_with(vec!["file.name", "file.folder"]), OutputFormat::Tsv).unwrap();
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines[0], "file.name\tfile.folder");
+        assert_eq!(lines.len(), 3);
+        assert!(!out.contains(" | ") && !out.contains("-+-"), "no table art in plain output: {out}");
+    }
+
+    /// A tab or newline inside a value would split one note across columns or rows.
+    #[test]
+    fn tsv_cells_never_contain_a_tab_or_newline() {
+        let mut note = note_at("a/One.md", "One\tTwo\nThree");
+        note.folder = "x".into();
+        let out = format_output(&[note], &view_with(vec!["file.name"]), OutputFormat::Tsv).unwrap();
+        assert_eq!(out.lines().nth(1).unwrap(), "One Two Three");
+    }
+
+    #[test]
+    fn tsv_of_no_notes_is_just_the_header() {
+        let out = format_output(&[], &view_with(vec!["file.name"]), OutputFormat::Tsv).unwrap();
+        assert_eq!(out, "file.name\n");
+    }
+
     #[test]
     fn json_always_includes_file_path() {
         let notes = vec![note_at("/vault/01-Projects/a.md", "a")];
