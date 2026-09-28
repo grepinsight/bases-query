@@ -256,6 +256,23 @@ Filter {
 ### Dev Dependencies
 - `tempfile` - Test fixtures
 
+## Trade-offs
+
+### Command-line filters: repeated flags, not an infix parser (v0.5.0)
+- **Chose:** `--where` (repeatable, AND) and `--any` (repeatable, OR), each taking one existing Bases filter expression.
+- **Gave up:** arbitrary nesting like `(a || b) && !(c || d)` in one string.
+- **Why:** the atom parser already exists and is tested; an infix grammar would be a second parser to keep consistent with the YAML groups. AND-of-ORs covers ad-hoc searches, and anything deeper already has a home in a `.base` file.
+
+### `file.content` is our field, not Bases'
+- **Chose:** expose the note body as `file.content` so one tool filters on body, properties, tags and title.
+- **Gave up:** strict Bases compatibility: a `.base` using it won't work in Obsidian.
+- **Why:** body search was the gap no headless tool filled together with property filters. Bodies are read only when a filter names the field, so property-only queries keep their speed.
+
+### No semantic search in the binary
+- **Chose:** `-f list` output that pipes into a separate semantic tool (e.g. qmd).
+- **Gave up:** a single command for "filter, then rank by meaning".
+- **Why:** embeddings bring model downloads, an index to keep fresh, and heavy dependencies. A pipe keeps this binary small and deterministic.
+
 ## Risks and Mitigations
 
 ### Risk: Obsidian changes `.base` syntax

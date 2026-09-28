@@ -1,4 +1,4 @@
-use crate::models::{CompareOp, Filter, FilterExpression, FilterGroup};
+use crate::models::{CompareOp, Filter, FilterExpression, FilterGroup, FILE_FIELDS};
 use anyhow::{anyhow, Result};
 use chrono::{Local, TimeZone};
 use regex::Regex;
@@ -53,6 +53,33 @@ pub fn parse_filter_expression(expr: &FilterExpression) -> Result<Filter> {
             }
         }
     }
+}
+
+/// Build the filter given on the command line: every `--where` must hold, and
+/// at least one `--any` must hold when any are given. `None` means no filter.
+pub fn parse_cli_filters(where_exprs: &[String], any_exprs: &[String]) -> Result<Option<Filter>> {
+    let parse_all = |flag: &str, exprs: &[String]| -> Result<Vec<Filter>> {
+        exprs.iter().map(|e| parse_cli_expression(flag, e)).collect()
+    };
+    let mut parts = parse_all("--where", where_exprs)?;
+    if !any_exprs.is_empty() {
+        parts.push(Filter::Or(parse_all("--any", any_exprs)?));
+    }
+    Ok((!parts.is_empty()).then_some(Filter::And(parts)))
+}
+
+fn parse_cli_expression(flag: &str, expr: &str) -> Result<Filter> {
+    let filter = parse_filter_string(expr)
+        .map_err(|e| anyhow!("{flag} '{expr}': {e}. Use Bases syntax, e.g. status == \"draft\" or tags.contains(\"x\")"))?;
+    if let Some(bad) = filter
+        .paths()
+        .into_iter()
+        .find(|p| p.strip_prefix("file.").is_some_and(|f| !FILE_FIELDS.contains(&f)))
+    {
+        let valid: Vec<String> = FILE_FIELDS.iter().map(|f| format!("file.{f}")).collect();
+        return Err(anyhow!("{flag} '{expr}': unknown field {bad}. Valid file fields: {}", valid.join(", ")));
+    }
+    Ok(filter)
 }
 
 /// The value from a quoted-string capture.
@@ -316,6 +343,61 @@ pub fn parse_filter_string(s: &str) -> Result<Filter> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn exprs(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn repeated_where_expressions_are_anded() {
+        let f = parse_cli_filters(&exprs(&[r#"tags.contains("magic")"#, r#"status == "draft""#]), &[])
+            .unwrap()
+            .unwrap();
+        match f {
+            Filter::And(parts) => assert_eq!(parts.len(), 2),
+            other => panic!("expected And, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn any_expressions_form_one_or_group_anded_with_the_rest() {
+        let f = parse_cli_filters(
+            &exprs(&[r#"file.folder.startsWith("03-Resources")"#]),
+            &exprs(&[r#"tags.contains("a")"#, r#"tags.contains("b")"#]),
+        )
+        .unwrap()
+        .unwrap();
+        match f {
+            Filter::And(parts) => {
+                assert_eq!(parts.len(), 2);
+                assert!(matches!(&parts[1], Filter::Or(or) if or.len() == 2));
+            }
+            other => panic!("expected And, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn no_cli_expressions_means_no_cli_filter() {
+        assert!(parse_cli_filters(&[], &[]).unwrap().is_none());
+    }
+
+    #[test]
+    fn an_unparseable_expression_is_named_with_its_flag() {
+        let msg = parse_cli_filters(&exprs(&["status = draft"]), &[]).unwrap_err().to_string();
+        assert!(msg.contains("--where"), "should name the flag: {msg}");
+        assert!(msg.contains("status = draft"), "should quote the expression: {msg}");
+    }
+
+    /// `file.contnet` parses fine and then matches nothing, which reads as "no
+    /// notes mention it" rather than as a typo.
+    #[test]
+    fn an_unknown_file_field_is_rejected_with_the_valid_ones() {
+        let msg = parse_cli_filters(&exprs(&[r#"file.contnet.contains("NFC")"#]), &[])
+            .unwrap_err()
+            .to_string();
+        assert!(msg.contains("file.contnet"), "should name the bad field: {msg}");
+        assert!(msg.contains("file.content"), "should list the valid fields: {msg}");
+    }
 
     /// `["']([^"']*)["']` stops at the first quote of either kind, so a value
     /// containing an apostrophe was truncated and the filter failed to parse.

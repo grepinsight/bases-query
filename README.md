@@ -65,14 +65,40 @@ This will:
 3. Apply filters
 4. Display results using the first view in table format
 
+### Filtering without a base file
+
+`--where` and `--any` take the same filter expressions a `.base` file does, straight from the command line.
+
+```bash
+# every --where must hold (AND)
+bases-query --where 'file.hasTag("magic")' --where 'status == "draft"'
+
+# at least one --any must hold (OR), ANDed with the --where filters
+bases-query --where 'file.folder.startsWith("03-Resources")' \
+  --any 'file.name.contains("WikiTest")' --any 'file.name.contains("Thumper")'
+
+# search note bodies; one path per line for piping
+bases-query --where 'file.content.contains("NFC")' -f list
+
+# narrow an existing base's view further
+bases-query Projects.base -v Active --where 'priority >= 2'
+```
+
+- `file.content` is the note body without frontmatter. It isn't a Bases field, so a `.base` file that uses it won't work in Obsidian. Bodies are read only when a filter mentions `file.content`.
+- `contains` is case-sensitive, as it is in Bases.
+- An unknown `file.*` field (`file.contnet`) is an error, not a silent empty result.
+- Without a base file, the table shows `file.name`, `file.folder`, `tags`, sorted by path. `--view` needs a base file.
+- For anything more complex than AND-of-ORs, write a `.base` file.
+
 ### Options
 
 ```
 bases-query [OPTIONS] <BASE_FILE>
+bases-query --where <EXPR> [--any <EXPR>]... [OPTIONS]
 bases-query --list-views [OPTIONS]
 
 Arguments:
-  <BASE_FILE>  Path to the .base file (omit when using --list-views)
+  <BASE_FILE>  Path to the .base file (omit with --where/--any or --list-views)
 
 Options:
   -i, --interactive      Interactive mode with vim keybindings
@@ -81,6 +107,8 @@ Options:
   -o, --output <FILE>    Output file (default: stdout)
       --vault <PATH>     Vault root path [default: $VAULT or current directory]
       --list-views       List every base/view pair in the vault as JSON, then exit
+      --where <EXPR>     Filter every note must match; repeat to AND
+      --any <EXPR>       Filter; a note must match at least one --any
   -h, --help             Print help
   -V, --version          Print version
 ```

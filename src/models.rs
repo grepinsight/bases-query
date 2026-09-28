@@ -86,6 +86,36 @@ pub enum Filter {
     Or(Vec<Filter>),
 }
 
+/// Every `file.*` field `Note::get_property` answers. A typo'd field parses and
+/// then matches nothing, so ad-hoc filters are checked against this list.
+pub const FILE_FIELDS: &[&str] = &["name", "folder", "ext", "path", "ctime", "mtime", "content"];
+
+impl Filter {
+    /// Every property path the filter reads, including inside groups.
+    pub fn paths(&self) -> Vec<&str> {
+        match self {
+            Filter::Equals { path, .. }
+            | Filter::NotEquals { path, .. }
+            | Filter::Contains { path, .. }
+            | Filter::StartsWith { path, .. }
+            | Filter::Exists { path }
+            | Filter::NumberCompare { path, .. }
+            | Filter::GreaterThan { path, .. }
+            | Filter::LessThan { path, .. }
+            | Filter::GreaterOrEqual { path, .. }
+            | Filter::LessOrEqual { path, .. } => vec![path.as_str()],
+            Filter::Not(inner) => inner.paths(),
+            Filter::And(parts) | Filter::Or(parts) => parts.iter().flat_map(Filter::paths).collect(),
+        }
+    }
+
+    /// Whether evaluating this filter needs note bodies, which are the
+    /// expensive part of a vault scan.
+    pub fn reads_content(&self) -> bool {
+        self.paths().contains(&"file.content")
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct View {
     #[serde(rename = "type")]
@@ -120,7 +150,6 @@ pub struct Note {
     pub name: String,
     pub folder: String,
     pub ext: String,
-    #[allow(dead_code)]
     pub content: String,
     pub metadata: HashMap<String, serde_yaml::Value>,
     pub tags: Vec<String>,
@@ -142,6 +171,9 @@ impl Note {
                 )),
                 "ctime" => self.ctime.map(PropertyValue::Time),
                 "mtime" => self.mtime.map(PropertyValue::Time),
+                // Not a Bases field: our addition for body search. Empty unless
+                // the scan was asked to read bodies (see `Filter::reads_content`).
+                "content" => Some(PropertyValue::String(self.content.clone())),
                 _ => None,
             };
         }

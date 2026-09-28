@@ -222,6 +222,24 @@ mod note_tests {
     }
 
     #[test]
+    fn test_get_property_file_content_is_the_body() {
+        let mut note = create_test_note();
+        note.content = "The NFC tag sits under the sharpie cap.".to_string();
+        let prop = note.get_property("file.content").unwrap();
+        assert_eq!(prop.as_string().unwrap(), note.content);
+    }
+
+    #[test]
+    fn test_filter_reads_content_only_when_it_names_file_content() {
+        let body = Filter::Contains { path: "file.content".into(), value: "NFC".into() };
+        let tag = Filter::Contains { path: "tags".into(), value: "magic".into() };
+        let nested = Filter::And(vec![tag.clone(), Filter::Not(Box::new(body.clone()))]);
+        assert!(body.reads_content());
+        assert!(nested.reads_content());
+        assert!(!tag.reads_content());
+    }
+
+    #[test]
     fn test_get_property_invalid_file_property() {
         let note = create_test_note();
         let prop = note.get_property("file.invalid");

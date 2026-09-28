@@ -5,6 +5,21 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-09-28
+
+### Added
+
+- `--where EXPR` (repeatable, AND) and `--any EXPR` (repeatable, OR) filter
+  the vault from the command line with Bases filter syntax, no `.base` file
+  needed. On top of a base file they narrow its view further.
+- `file.content` searches the note body. Bodies are read only when a filter
+  uses it.
+
+### Changed
+
+- An unknown `file.*` field in `--where`/`--any` is an error that lists the
+  valid fields, instead of silently matching nothing.
+
 ## [0.4.0] - 2026-09-13
 
 ### Added
