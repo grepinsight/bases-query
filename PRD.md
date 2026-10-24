@@ -320,5 +320,4 @@ Filter {
 
 - [Obsidian Bases Documentation](https://help.obsidian.md/bases)
 - [Obsidian Bases Syntax Guide](https://docs.claude.com/obsidian-bases)
-- User's vault: `/path/to/your/vault`
-- Example base: `/path/to/your/vault/Notes/Quotes.base`
+- Example base: any `*.base` file in your vault, e.g. `<vault>/Notes/Quotes.base`
