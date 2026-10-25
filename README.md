@@ -415,7 +415,7 @@ This is a personal tool, but contributions are welcome:
 
 ## License
 
-MIT
+MIT, see [LICENSE](LICENSE).
 
 ## See Also
 
