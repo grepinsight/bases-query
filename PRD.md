@@ -305,7 +305,7 @@ Filter {
 - Custom templates
 - Plugin system
 
-## Open Questions
+## Early Decisions
 
 1. **Date handling:** Use chrono or custom parser?
    - **Decision:** Defer to Phase 2, use chrono when needed
@@ -319,5 +319,4 @@ Filter {
 ## References
 
 - [Obsidian Bases Documentation](https://help.obsidian.md/bases)
-- [Obsidian Bases Syntax Guide](https://docs.claude.com/obsidian-bases)
 - Example base: any `*.base` file in your vault, e.g. `<vault>/Notes/Quotes.base`

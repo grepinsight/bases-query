@@ -5,6 +5,20 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.1] - 2026-12-15
+
+### Fixed
+
+- `--help` named `$OBSIDIAN_VAULT` as the default vault; the variables read are
+  `$VAULT`, then `$OBSIDIAN_VAULT_PATH`.
+
+### Changed
+
+- README installs from GitHub (`cargo install --git`), lists the current
+  modules, and keeps every unsupported filter and formula shape under
+  Limitations. The stale project-structure tree is gone.
+- PRD drops a reference link that pointed at a page that does not exist.
+
 ## [0.7.0] - 2026-12-15
 
 ### Added

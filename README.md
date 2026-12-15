@@ -2,6 +2,8 @@
 
 A standalone Rust tool that replicates Obsidian Bases functionality for querying and filtering markdown notes in a vault.
 
+Documentation: this README and `bases-query --help`.
+
 ## Overview
 
 `bases-query` allows you to query markdown notes using `.base` files (YAML configuration) from the command line. It supports filtering, sorting, and multiple output formats, making it perfect for scripting and automation tasks with your Obsidian vault.
@@ -30,16 +32,25 @@ A standalone Rust tool that replicates Obsidian Bases functionality for querying
 
 ## Installation
 
-### From Source
+Needs a Rust toolchain ([rustup](https://rustup.rs)).
 
 ```bash
+cargo install --git https://github.com/grepinsight/bases-query
+```
+
+This puts `bases-query` in `~/.cargo/bin`, which is already on `PATH` for a
+standard rustup install.
+
+### From a clone
+
+```bash
+git clone https://github.com/grepinsight/bases-query
 cd bases-query
 cargo install --path .
 ```
 
-This puts `bases-query` in `~/.cargo/bin`, which is already on `PATH` for a
-standard rustup install. To build without installing, `cargo build --release`
-leaves the binary at `target/release/bases-query`.
+To build without installing, `cargo build --release` leaves the binary at
+`target/release/bases-query`.
 
 ### Setup (Recommended)
 
@@ -110,7 +121,7 @@ Options:
   -v, --view <NAME>      View name to display (default: first view)
   -f, --format <FORMAT>  Output format: table, json, list [default: table]
   -o, --output <FILE>    Output file (default: stdout)
-      --vault <PATH>     Vault root path [default: $VAULT or current directory]
+      --vault <PATH>     Vault root path [default: $VAULT, then $OBSIDIAN_VAULT_PATH, then the current directory]
       --list-views       List every base/view pair in the vault as JSON, then exit
       --where <EXPR>     Filter every note must match; repeat to AND
       --any <EXPR>       Filter; a note must match at least one --any
@@ -318,31 +329,16 @@ views:
 
 ## Architecture
 
-The tool is organized into focused modules:
-
-- `models.rs` - Core data structures (Base, Filter, Note, View)
-- `parser.rs` - Parse `.base` YAML files
-- `filter_parser.rs` - Parse filter expressions from strings
-- `evaluator.rs` - Evaluate filters against notes
-- `scanner.rs` - Scan vault and parse markdown frontmatter
-- `output.rs` - Format output (table, JSON, list)
-- `main.rs` - CLI interface
-
-### Not yet supported
-
-Filters that need arithmetic on dates. 14 of the 362 views in a representative
-vault use one of these shapes, and they fail to parse rather than returning
-nothing:
-
-```yaml
-- (today() - date(last_reviewed)).days > 30   # date difference
-- created_at >= startOfMonth(today())         # date-window functions
-- tracking_month.contains(string(today().year))  # a call as an argument
-```
-
-These want a small expression evaluator rather than another pattern; the parser
-matches one regex per filter shape, and these are the point where that stops
-scaling.
+- `main.rs`: command-line interface
+- `models.rs`: core data structures (`Base`, `Filter`, `Note`, `View`)
+- `parser.rs`: reads `.base` YAML files
+- `filter_parser.rs`: parses filter expressions
+- `evaluator.rs`: evaluates filters against notes
+- `formula.rs`: parses and evaluates `formulas:` for `formula.<name>` columns
+- `scanner.rs`: scans the vault and reads frontmatter
+- `output.rs`: table, plain, JSON and list output
+- `views.rs`: `--list-views`
+- `tui.rs`: interactive mode
 
 ## Limitations
 
@@ -367,7 +363,16 @@ column stays blank):
 - Formulas inside `filters:` (filters still use the pattern parser)
 - `properties:` display names: headers show the column id, e.g. `formula.workFolder`
 
-**Not Yet Implemented:**
+**Filters not yet supported.** Filters that need arithmetic on dates fail to
+parse rather than returning nothing:
+
+```yaml
+- (today() - date(last_reviewed)).days > 30   # date difference
+- created_at >= startOfMonth(today())         # date-window functions
+- tracking_month.contains(string(today().year))  # a call as an argument
+```
+
+**Not yet implemented:**
 - Regex filtering
 - Card view
 - File size property
@@ -386,25 +391,6 @@ bases-query Notes/Quotes.base
 ```
 
 ## Development
-
-### Project Structure
-
-```
-bases-query/
-├── Cargo.toml
-├── README.md
-├── src/
-│   ├── main.rs           # CLI entry point
-│   ├── models.rs         # Data structures
-│   ├── parser.rs         # Base file parsing
-│   ├── filter_parser.rs  # Filter expression parsing
-│   ├── evaluator.rs      # Filter evaluation
-│   ├── scanner.rs        # Vault scanning
-│   └── output.rs         # Output formatting
-└── target/
-    └── release/
-        └── bases-query   # Binary
-```
 
 ### Adding New Filters
 

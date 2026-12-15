@@ -55,7 +55,7 @@ struct Args {
     #[arg(short, long)]
     output: Option<PathBuf>,
 
-    /// Vault root path (default: $OBSIDIAN_VAULT or current directory)
+    /// Vault root path (default: $VAULT, then $OBSIDIAN_VAULT_PATH, then the current directory)
     #[arg(long, env)]
     vault: Option<PathBuf>,
 
