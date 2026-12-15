@@ -1,6 +1,10 @@
+<p align="center"><img src="assets/logo.svg" width="96" alt="bases-query logo"></p>
+
 # bases-query
 
 A standalone Rust tool that replicates Obsidian Bases functionality for querying and filtering markdown notes in a vault.
+
+![A .base file run by bases-query: notes in the vault on the left, the filters, formulas and view in the middle, and the table and JSON results on the right](assets/hero.webp)
 
 Documentation: this README and `bases-query --help`.
 

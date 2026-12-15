@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="bases-query logo">
+  <rect width="128" height="128" rx="28" fill="#6D28D9"/>
+  <g fill="#F59E0B">
+    <rect x="30" y="26" width="20" height="8" rx="4"/>
+    <rect x="54" y="26" width="20" height="8" rx="4"/>
+    <rect x="78" y="26" width="20" height="8" rx="4"/>
+  </g>
+  <path d="M26 44 H102 L74 76 V96 L54 106 V76 Z" fill="none" stroke="#FFFFFF" stroke-width="8" stroke-linejoin="round"/>
+</svg>
