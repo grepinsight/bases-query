@@ -157,11 +157,9 @@ bases-query -i path/to/file.base
 - `e` - Edit selected note (uses $EDITOR, defaults to vim)
 - `q` - Quit interactive mode
 
-```
-
 ### Environment Variables
 
-The tool checks for vault path in this order:
+The tool looks for the vault in this order:
 1. `--vault` command-line flag
 2. `$VAULT` environment variable
 3. `$OBSIDIAN_VAULT_PATH` environment variable
