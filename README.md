@@ -4,10 +4,6 @@ A standalone Rust tool that replicates Obsidian Bases functionality for querying
 
 Documentation: this README and `bases-query --help`.
 
-## Overview
-
-`bases-query` allows you to query markdown notes using `.base` files (YAML configuration) from the command line. It supports filtering, sorting, and multiple output formats, making it perfect for scripting and automation tasks with your Obsidian vault.
-
 ## Features
 
 - **Filter Support**: Parse and evaluate complex filter expressions
@@ -16,6 +12,8 @@ Documentation: this README and `bases-query --help`.
   - Time comparisons: `file.ctime > now() - "2h"`
   - Logical operators: `and`, `or`, `not`
   - Property existence checks
+- **Formula Columns**: `formula.<name>` columns show the base's `formulas:`
+  (`if()`, comparisons, arithmetic, string and list methods)
 - **Interactive Mode**: TUI with vim keybindings
   - Navigate with `j`/`k`, `gg`/`G`
   - Fuzzy search with `/`
@@ -51,16 +49,6 @@ cargo install --path .
 
 To build without installing, `cargo build --release` leaves the binary at
 `target/release/bases-query`.
-
-### Setup (Recommended)
-
-Set a default vault so `--vault` can be omitted, in `~/.zshrc` or `~/.bashrc`:
-
-```bash
-export VAULT="/path/to/your/vault"
-```
-
-After adding, reload your shell: `source ~/.zshrc`
 
 ## Usage
 
@@ -375,36 +363,17 @@ parse rather than returning nothing:
 - Card view
 - File size property
 
-## Testing
-
-Run unit tests:
-```bash
-cargo test
-```
-
-Run with example base file:
-```bash
-# From vault root
-bases-query Notes/Quotes.base
-```
-
-## Development
-
-### Adding New Filters
-
-1. Add variant to `Filter` enum in `models.rs`
-2. Add parsing logic in `filter_parser.rs`
-3. Add evaluation logic in `evaluator.rs`
-4. Add tests
-
 ## Contributing
 
-This is a personal tool, but contributions are welcome:
+Issues and pull requests are welcome. Before opening a pull request:
 
-1. Ensure code compiles and passes tests
-2. Follow existing code style
-3. Add tests for new features
-4. Update README for user-facing changes
+1. `cargo test` passes, and `just lint` (rustfmt and clippy) is clean.
+2. New behavior has a test; a bug fix has a test that failed before the fix.
+3. User-facing changes update this README and `CHANGELOG.md`.
+
+To add a filter shape: a `Filter` variant in `models.rs`, its parsing in
+`filter_parser.rs`, its evaluation in `evaluator.rs`, and tests for each. Design
+trade-offs are in `PRD.md`.
 
 ## License
 

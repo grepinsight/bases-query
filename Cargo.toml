@@ -1,6 +1,6 @@
 [package]
 name = "bases-query"
-version = "0.7.2"
+version = "0.7.3"
 edition = "2021"
 license = "MIT"
 description = "Query Obsidian Bases (.base files) and filter a vault from the command line"
