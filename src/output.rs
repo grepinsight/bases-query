@@ -1,3 +1,4 @@
+use crate::formula::Formulas;
 use crate::models::{Note, PropertyValue, SortDirection, View};
 use anyhow::Result;
 use serde_json::json;
@@ -11,7 +12,14 @@ pub enum OutputFormat {
     Tsv,
 }
 
-pub fn format_output(notes: &[Note], view: &View, format: OutputFormat) -> Result<String> {
+/// Render `notes` in `view`'s column order. `formulas` supplies the values of
+/// `formula.<name>` columns, for sorting and display alike.
+pub fn format_output(
+    notes: &[Note],
+    view: &View,
+    formulas: &Formulas,
+    format: OutputFormat,
+) -> Result<String> {
     let mut sorted_notes = notes.to_vec();
 
     // Apply sorting
@@ -20,8 +28,8 @@ pub fn format_output(notes: &[Note], view: &View, format: OutputFormat) -> Resul
         let direction = sort.direction.clone();
 
         sorted_notes.sort_by(|a, b| {
-            let a_val = a.get_property(&property);
-            let b_val = b.get_property(&property);
+            let a_val = formulas.property(a, &property);
+            let b_val = formulas.property(b, &property);
 
             let cmp = match (a_val, b_val) {
                 (Some(av), Some(bv)) => {
@@ -42,18 +50,18 @@ pub fn format_output(notes: &[Note], view: &View, format: OutputFormat) -> Resul
     }
 
     match format {
-        OutputFormat::Table => format_table(&sorted_notes, view),
-        OutputFormat::Json => format_json(&sorted_notes, view),
+        OutputFormat::Table => format_table(&sorted_notes, view, formulas),
+        OutputFormat::Json => format_json(&sorted_notes, view, formulas),
         OutputFormat::List => format_list(&sorted_notes),
-        OutputFormat::Tsv => Ok(format_tsv(&sorted_notes, view)),
+        OutputFormat::Tsv => Ok(format_tsv(&sorted_notes, view, formulas)),
     }
 }
 
-fn format_table(notes: &[Note], view: &View) -> Result<String> {
+fn format_table(notes: &[Note], view: &View, formulas: &Formulas) -> Result<String> {
     if notes.is_empty() {
         return Ok("No notes found.".to_string());
     }
-    let rows = table_rows(notes, view);
+    let rows = table_rows(notes, view, formulas);
     // Format as simple text table
     let mut output = String::new();
 
@@ -95,7 +103,7 @@ fn format_table(notes: &[Note], view: &View) -> Result<String> {
     Ok(output)
 }
 
-fn format_json(notes: &[Note], view: &View) -> Result<String> {
+fn format_json(notes: &[Note], view: &View, formulas: &Formulas) -> Result<String> {
     let mut columns = if view.order.is_empty() {
         vec!["file.name".to_string(), "tags".to_string()]
     } else {
@@ -114,7 +122,7 @@ fn format_json(notes: &[Note], view: &View) -> Result<String> {
         .map(|note| {
             let mut obj = serde_json::Map::new();
             for col in &columns {
-                let value = match note.get_property(col) {
+                let value = match formulas.property(note, col) {
                     Some(prop) => match prop {
                         crate::models::PropertyValue::String(s) => json!(s),
                         crate::models::PropertyValue::Array(arr) => json!(arr),
@@ -135,7 +143,7 @@ fn format_json(notes: &[Note], view: &View) -> Result<String> {
 }
 
 /// Header row, then one row of display strings per note, for the view's columns.
-fn table_rows(notes: &[Note], view: &View) -> Vec<Vec<String>> {
+fn table_rows(notes: &[Note], view: &View, formulas: &Formulas) -> Vec<Vec<String>> {
     let columns = if view.order.is_empty() {
         vec!["file.name".to_string(), "tags".to_string()]
     } else {
@@ -143,13 +151,18 @@ fn table_rows(notes: &[Note], view: &View) -> Vec<Vec<String>> {
     };
     let mut rows = vec![columns.clone()];
     for note in notes {
-        rows.push(columns.iter().map(|col| cell(note, col)).collect());
+        rows.push(
+            columns
+                .iter()
+                .map(|col| cell(formulas.property(note, col)))
+                .collect(),
+        );
     }
     rows
 }
 
-fn cell(note: &Note, column: &str) -> String {
-    match note.get_property(column) {
+fn cell(value: Option<PropertyValue>) -> String {
+    match value {
         Some(PropertyValue::String(s)) => s,
         Some(PropertyValue::Array(arr)) => arr.join(", "),
         Some(PropertyValue::Bool(b)) => b.to_string(),
@@ -158,9 +171,9 @@ fn cell(note: &Note, column: &str) -> String {
     }
 }
 
-fn format_tsv(notes: &[Note], view: &View) -> String {
+fn format_tsv(notes: &[Note], view: &View, formulas: &Formulas) -> String {
     let clean = |c: &String| c.replace(['\t', '\n', '\r'], " ");
-    table_rows(notes, view)
+    table_rows(notes, view, formulas)
         .iter()
         .map(|row| row.iter().map(clean).collect::<Vec<_>>().join("\t") + "\n")
         .collect()
@@ -217,6 +230,7 @@ mod tests {
         let out = format_output(
             &notes,
             &view_with(vec!["file.name", "file.folder"]),
+            &Formulas::default(),
             OutputFormat::Tsv,
         )
         .unwrap();
@@ -234,13 +248,25 @@ mod tests {
     fn tsv_cells_never_contain_a_tab_or_newline() {
         let mut note = note_at("a/One.md", "One\tTwo\nThree");
         note.folder = "x".into();
-        let out = format_output(&[note], &view_with(vec!["file.name"]), OutputFormat::Tsv).unwrap();
+        let out = format_output(
+            &[note],
+            &view_with(vec!["file.name"]),
+            &Formulas::default(),
+            OutputFormat::Tsv,
+        )
+        .unwrap();
         assert_eq!(out.lines().nth(1).unwrap(), "One Two Three");
     }
 
     #[test]
     fn tsv_of_no_notes_is_just_the_header() {
-        let out = format_output(&[], &view_with(vec!["file.name"]), OutputFormat::Tsv).unwrap();
+        let out = format_output(
+            &[],
+            &view_with(vec!["file.name"]),
+            &Formulas::default(),
+            OutputFormat::Tsv,
+        )
+        .unwrap();
         assert_eq!(out, "file.name\n");
     }
 
@@ -249,7 +275,7 @@ mod tests {
         let notes = vec![note_at("/vault/01-Projects/a.md", "a")];
         let view = view_with(vec!["file.name", "status"]);
 
-        let rows = parse(&format_json(&notes, &view).unwrap());
+        let rows = parse(&format_json(&notes, &view, &Formulas::default()).unwrap());
 
         assert_eq!(rows[0]["file.path"], "/vault/01-Projects/a.md");
         assert_eq!(rows[0]["file.name"], "a");
@@ -260,7 +286,7 @@ mod tests {
         let notes = vec![note_at("/vault/01-Projects/a.md", "a")];
         let view = view_with(vec!["file.path", "file.name"]);
 
-        let json = format_json(&notes, &view).unwrap();
+        let json = format_json(&notes, &view, &Formulas::default()).unwrap();
         let rows = parse(&json);
 
         assert_eq!(rows[0]["file.path"], "/vault/01-Projects/a.md");
@@ -274,7 +300,7 @@ mod tests {
         let notes = vec![note_at("/vault/01-Projects/a.md", "a")];
         let view = view_with(vec![]);
 
-        let rows = parse(&format_json(&notes, &view).unwrap());
+        let rows = parse(&format_json(&notes, &view, &Formulas::default()).unwrap());
 
         assert_eq!(rows[0]["file.path"], "/vault/01-Projects/a.md");
     }
@@ -287,7 +313,7 @@ mod tests {
         ];
         let view = view_with(vec!["file.name"]);
 
-        let rows = parse(&format_json(&notes, &view).unwrap());
+        let rows = parse(&format_json(&notes, &view, &Formulas::default()).unwrap());
 
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[1]["file.path"], "/vault/Focus Sessions.md");

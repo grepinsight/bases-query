@@ -356,10 +356,19 @@ Current version supports a subset of Obsidian Bases features:
 - Logical operators (and, or, not)
 - Table and JSON output
 - Multiple views
+- Formula columns (`formula.<name>` from the base's `formulas:` block), with
+  `if()`, comparisons, arithmetic, and string, list, number and date methods
+
+**Formula syntax not yet supported** (the formula is reported on stderr and its
+column stays blank):
+- Regex literals (`/pattern/`) and `matches()`
+- `this` (the note embedding the base)
+- Date arithmetic (`today() - "1d"`, `date()`, `.format()`, durations)
+- Formulas inside `filters:` (filters still use the pattern parser)
+- `properties:` display names: headers show the column id, e.g. `formula.workFolder`
 
 **Not Yet Implemented:**
 - Regex filtering
-- Formulas and computed properties
 - Card view
 - File size property
 

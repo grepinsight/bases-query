@@ -5,6 +5,24 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-15
+
+### Added
+
+- Formula columns. A view column `formula.<name>` shows the value of the
+  expression in the base's `formulas:` block, in table, plain and JSON output,
+  and sorts by it. These columns used to render blank.
+- The formula language: `if()`, `today()`, `now()`, `number()`, `min()`,
+  `max()`; `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, `||`, `!`, `+`, `-`, `*`, `/`,
+  `%`; string methods (`replace`, `contains`, `startsWith`, `endsWith`, `lower`,
+  `upper`, `title`, `trim`, `split`, `slice`, `repeat`), list methods
+  (`contains`, `containsAny`, `containsAll`, `join`, `slice`, indexing), number
+  methods (`toFixed`, `round`, `abs`, `floor`, `ceil`), `length`, date fields
+  (`year` through `second`), `file.hasTag()`, `file.inFolder()`,
+  `file.hasProperty()`, `note["key with spaces"]` and `formula.<other>`.
+- A formula that does not parse is reported once on stderr and only its own
+  column is blank.
+
 ## [0.6.2] - 2026-10-26
 
 ### Added

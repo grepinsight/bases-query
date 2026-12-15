@@ -129,7 +129,7 @@ A standalone Rust CLI tool that:
 - Advanced TUI features (bulk actions, tagging)
 
 #### Phase 3
-- Formulas and computed properties
+- Formulas and computed properties (view columns done in 0.7.0; formulas in filters remain)
 - Incremental scanning (watch mode)
 - Custom output templates
 - Plugin system

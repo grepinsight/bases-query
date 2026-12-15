@@ -1,0 +1,25 @@
+# The shape of a "notes created today in the work vault" base: a formula
+# column that shows "/" for notes at the work vault's root and the folder
+# below the vault otherwise. tests/cli.rs builds the notes it queries.
+filters:
+  and:
+    - file.ctime >= today()
+    - file.ext == "md"
+    - file.folder.startsWith("work-vault")
+    - file.name != "TODO"
+formulas:
+  workFolder: if(file.folder == "work-vault", "/", file.folder.replace("work-vault/", ""))
+properties:
+  formula.workFolder:
+    displayName: Folder
+views:
+  - type: table
+    name: Work Vault Notes Created Today
+    order:
+      - file.name
+      - formula.workFolder
+    sort:
+      - property: formula.workFolder
+        direction: ASC
+      - property: file.name
+        direction: ASC

@@ -1,5 +1,6 @@
 mod evaluator;
 mod filter_parser;
+mod formula;
 mod models;
 mod output;
 mod parser;
@@ -272,8 +273,12 @@ fn main() -> Result<()> {
         return tui::run_interactive(view_notes);
     }
 
-    let output =
-        output::format_output(&view_notes, view, format).context("Failed to format output")?;
+    let formulas = base
+        .as_ref()
+        .map(|b| formula::Formulas::compile(&b.formulas))
+        .unwrap_or_default();
+    let output = output::format_output(&view_notes, view, &formulas, format)
+        .context("Failed to format output")?;
 
     // Write output
     if let Some(output_path) = args.output {

@@ -44,6 +44,11 @@ pub struct Base {
     pub views: Vec<View>,
     #[serde(default)]
     pub order: Vec<String>,
+    /// `formulas:` block: name to expression, shown by `formula.<name>`
+    /// columns. Kept as raw YAML so a malformed entry costs its own column,
+    /// not the whole base.
+    #[serde(default)]
+    pub formulas: HashMap<String, serde_yaml::Value>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
