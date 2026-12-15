@@ -3,6 +3,11 @@ name = "bases-query"
 version = "0.7.0"
 edition = "2021"
 license = "MIT"
+description = "Query Obsidian Bases (.base files) and filter a vault from the command line"
+repository = "https://github.com/grepinsight/bases-query"
+readme = "README.md"
+keywords = ["obsidian", "bases", "cli", "markdown", "frontmatter"]
+categories = ["command-line-utilities"]
 
 [dependencies]
 clap = { version = "4.5", features = ["derive", "env"] }

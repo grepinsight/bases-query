@@ -1,0 +1,6 @@
+# public-release-guard false positives. One regex per line, matched against
+# the text around a hit.
+#
+# "the vault" is Obsidian's word for a notes folder, the subject of this tool,
+# not a reference to a private setup.
+(?i)\bthe vault\b
